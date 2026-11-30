@@ -100,7 +100,11 @@ A manual, confirmed, resumable job (issue #81) that derives competitive segment 
 
 ### Partial attempt
 
-An attempt that starts at a competitive checkpoint instead of the origin Place (`kind = 'partial'`, with `start_checkpoint_id` and the checkpoint configuration version). It only competes on segment boards that start at its checkpoint or later and is never part of full-route ranking, PB, median, statistics or DNF accounting. All other attempts (including every pre-#81 attempt) are `full`.
+An attempt that starts at a competitive checkpoint instead of the origin Place (`kind = 'partial'`, with `start_checkpoint_id` and the checkpoint configuration version). It only competes on segment boards that start at its checkpoint or later and is never part of full-route ranking, PB, median, statistics or DNF accounting. All other attempts (including every pre-#81 attempt) are `full`; a full attempt whose competitive start was corrected after the run is treated as a partial from its checkpoint onward (see Competitive start correction).
+
+### Competitive start correction
+
+A user-confirmed, post-run classification overlay (DEC-016 addendum, issue #81): on a completed full run the rider chooses "Change competitive start" and picks a checkpoint with a valid recorded outbound crossing (e.g. they walked Work to the junction, then rode). One attempt, no duplicate history: the raw GPS, observed start/end and official full elapsed time are kept, and a separate durable record stores the checkpoint, its configuration version and the derived crossing evidence. A corrected attempt counts as a partial from that checkpoint onward (later segments still count, with identical times) and no longer counts on the full-route board, the prefix reference samples or the segments that start before the checkpoint. It can be reverted at any time from the result or attempt details; if later checkpoint edits or a re-timing make the evidence impossible to re-derive it shows "Correction evidence unavailable" and sits on no board until recalculated or reverted, never silently as full. Blocked while a run is armed/active or any recalculation job exists.
 
 ### Potential full-route record
 
