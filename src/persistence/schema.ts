@@ -22,7 +22,7 @@ CREATE INDEX IF NOT EXISTS idx_location_sample_session_time
   ON location_sample(session_id, recorded_at_ms);
 `;
 
-export const CURRENT_SCHEMA_VERSION = 15;
+export const CURRENT_SCHEMA_VERSION = 16;
 
 export type AttemptRow = {
   id: string;
@@ -227,4 +227,18 @@ export type AttemptSegmentResultRow = {
   ended_at_ms: number | null;
   duration_ms: number | null;
   derived_at_ms: number;
+};
+
+/** Post-run competitive start correction overlay (schema v16): one durable row per corrected attempt. */
+export type AttemptStartCorrectionRow = {
+  attempt_id: string;
+  checkpoint_id: string;
+  checkpoint_name: string;
+  checkpoint_latitude: number;
+  checkpoint_longitude: number;
+  checkpoint_radius_meters: number;
+  config_version: number;
+  derivation_version: number;
+  crossing_at_ms: number;
+  created_at_ms: number;
 };

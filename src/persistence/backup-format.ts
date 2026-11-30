@@ -6,7 +6,7 @@ import { ACTIVE_TRANSPORTATION_MODE_KEY } from './settings-store';
  * the file is the contract, the database layout is not. See docs/specs/backup-format.md.
  */
 export const BACKUP_FORMAT_ID = 'red-light-rng-backup';
-export const CURRENT_BACKUP_FORMAT_VERSION = 3;
+export const CURRENT_BACKUP_FORMAT_VERSION = 4;
 export const BACKUP_INTEGRITY_ALGORITHM = 'sha256';
 
 /** Durable settings that materially change product behavior. Anything else in app_setting is a recomputable cache. */
@@ -134,6 +134,19 @@ export type BackupCompetitiveCheckpointConfig = {
   checkpoints: BackupCompetitiveCheckpoint[];
 };
 
+/** Post-run competitive start correction overlay (format 4): durable data, one per corrected attempt. */
+export type BackupAttemptStartCorrection = {
+  checkpoint_id: string;
+  checkpoint_name: string;
+  checkpoint_latitude: number;
+  checkpoint_longitude: number;
+  checkpoint_radius_meters: number;
+  config_version: number;
+  derivation_version: number;
+  crossing_at_ms: number;
+  created_at_ms: number;
+};
+
 export type BackupAttempt = {
   id: string;
   route_id: string | null;
@@ -158,6 +171,8 @@ export type BackupAttempt = {
   checkpoint_config_version: number | null;
   crossings: BackupAttemptCrossing[];
   segment_results: BackupAttemptSegmentResult[];
+  /** Null for an attempt with its original full start (and for every attempt of a format 1-3 backup). */
+  start_correction: BackupAttemptStartCorrection | null;
 };
 
 export type BackupSettings = Partial<Record<(typeof BACKUP_SETTING_KEYS)[number], string>>;
@@ -184,6 +199,7 @@ export type BackupCounts = {
   competitive_checkpoint_configs: number;
   competitive_checkpoints: number;
   attempt_segment_results: number;
+  attempt_start_corrections: number;
   settings: number;
 };
 
@@ -277,9 +293,28 @@ function migrateCompetitiveCheckpointsV2ToV3(payload: unknown): unknown {
   return { ...payload, attempts, competitive_checkpoint_configs: [] };
 }
 
+/**
+ * 3 -> 4 (#81 post-run start correction): attempts gained `start_correction`. No older backup has a
+ * correction, so every attempt gets `null` (its original full start, nothing requalified).
+ * Malformed input is passed through untouched so validation still rejects it.
+ */
+function migrateStartCorrectionsV3ToV4(payload: unknown): unknown {
+  if (!isPlainObject(payload) || !Array.isArray(payload.attempts)) {
+    return payload;
+  }
+  const attempts = payload.attempts.map((attempt: unknown) => {
+    if (!isPlainObject(attempt) || Object.prototype.hasOwnProperty.call(attempt, 'start_correction')) {
+      return attempt;
+    }
+    return { ...attempt, start_correction: null };
+  });
+  return { ...payload, attempts };
+}
+
 export const BACKUP_MIGRATIONS: Readonly<Record<number, BackupMigration>> = {
   1: migratePlaceRadiiV1ToV2,
   2: migrateCompetitiveCheckpointsV2ToV3,
+  3: migrateStartCorrectionsV3ToV4,
 };
 
 export type ParseBackupOptions = {
@@ -339,6 +374,7 @@ export function countBackupRecords(payload: BackupPayload): BackupCounts {
       0,
     ),
     attempt_segment_results: payload.attempts.reduce((sum, attempt) => sum + attempt.segment_results.length, 0),
+    attempt_start_corrections: payload.attempts.filter((attempt) => attempt.start_correction != null).length,
     settings: Object.keys(payload.settings).length,
   };
 }
@@ -501,6 +537,19 @@ const ATTEMPT_FIELDS: FieldSpec = {
   checkpoint_config_version: nullable(isPositiveInt),
   crossings: (value) => Array.isArray(value),
   segment_results: (value) => Array.isArray(value),
+  start_correction: (value) => value === null || isPlainObject(value),
+};
+
+const START_CORRECTION_FIELDS: FieldSpec = {
+  checkpoint_id: isNonEmptyString,
+  checkpoint_name: isString,
+  checkpoint_latitude: isLatitude,
+  checkpoint_longitude: isLongitude,
+  checkpoint_radius_meters: isPositiveFinite,
+  config_version: isPositiveInt,
+  derivation_version: isPositiveInt,
+  crossing_at_ms: isInterpolatedTimestamp,
+  created_at_ms: isTimestamp,
 };
 
 const SEGMENT_UNAVAILABLE_REASONS = oneOf(
@@ -653,6 +702,13 @@ export function validateBackupPayload(input: unknown): BackupPayload {
       SEGMENT_RESULT_FIELDS,
       `attempts[${attemptIndex}].segment_results`,
     );
+    if (attempt.start_correction != null) {
+      attempt.start_correction = checkRecord(
+        attempt.start_correction,
+        START_CORRECTION_FIELDS,
+        `attempts[${attemptIndex}].start_correction`,
+      ) as BackupAttemptStartCorrection;
+    }
   }
   const configs = checkList<BackupCompetitiveCheckpointConfig>(
     input.competitive_checkpoint_configs,
@@ -791,6 +847,12 @@ export function validateBackupPayload(input: unknown): BackupPayload {
       if (!config || !config.checkpoints.some((item) => item.checkpoint_id === attempt.start_checkpoint_id)) {
         broken(`Partial attempt ${attempt.id} references a missing competitive checkpoint.`);
       }
+    }
+    if (attempt.start_correction != null && attempt.kind !== 'full') {
+      // Only a recorded full run can carry the overlay. Anything else about the evidence (it may
+      // legitimately be unavailable after a later edit or re-timing) is judged at read time, never
+      // by rejecting the user's backup.
+      invalid(`Partial attempt ${attempt.id} must not have a start correction.`);
     }
     for (const result of attempt.segment_results) {
       if (

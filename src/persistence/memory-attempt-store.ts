@@ -1,6 +1,7 @@
 import {
   attemptKind,
   isOpenAttempt,
+  storedAttemptKind,
   type Attempt,
   type AttemptCheckpointCrossing,
 } from '../domain/attempt';
@@ -8,34 +9,46 @@ import {
   attemptNeedsReconciliation,
   parseAttemptReconciliationStatus,
 } from '../domain/attempt-reconciliation';
+import type { AttemptStartCorrection } from '../domain/start-correction';
 import {
   OpenAttemptExistsError,
+  StartCorrectionConflictError,
   type AttemptKindFilter,
   type AttemptListOptions,
   type AttemptStore,
 } from './attempt-store';
 import type { CompleteSessionInput, LocationSampleStore } from './location-sample-store';
 
+/** Stored form of an attempt: the correction overlay is held separately and never written by `saveAttempt`. */
 function cloneAttempt(attempt: Attempt): Attempt {
   return {
     ...attempt,
     hiddenIncomplete: attempt.hiddenIncomplete === true,
     reconciliationStatus: parseAttemptReconciliationStatus(attempt.reconciliationStatus),
     reconciliationVersion: attempt.reconciliationVersion ?? 0,
-    kind: attemptKind(attempt),
+    kind: storedAttemptKind(attempt),
     startCheckpointId: attempt.startCheckpointId ?? null,
     checkpointConfigVersion: attempt.checkpointConfigVersion ?? null,
     crossings: attempt.crossings.map((crossing) => ({ ...crossing })),
+    startCorrection: null,
   };
 }
 
 function matchesKind(attempt: Attempt, options: AttemptListOptions | undefined): boolean {
   const kind: AttemptKindFilter = options?.kind ?? 'full';
-  return kind === 'all' || attemptKind(attempt) === kind;
+  if (kind === 'all') {
+    return true;
+  }
+  if (kind === 'recorded_full') {
+    return storedAttemptKind(attempt) === 'full';
+  }
+  // `attemptKind` is the effective kind: stored partial or start-corrected is `partial`.
+  return attemptKind(attempt) === kind;
 }
 
 export class MemoryAttemptStore implements AttemptStore {
   private readonly attempts = new Map<string, Attempt>();
+  private readonly corrections = new Map<string, AttemptStartCorrection>();
   private readonly deleteListeners = new Set<(attemptId: string) => void>();
 
   /** Lets the memory segment-result store drop rows with their attempt (SQLite uses FK cascade). */
@@ -44,6 +57,14 @@ export class MemoryAttemptStore implements AttemptStore {
   }
 
   constructor(private readonly sessions?: LocationSampleStore) {}
+
+  /** A copy of the stored attempt with its correction overlay attached. */
+  private view(attempt: Attempt): Attempt {
+    const copy = cloneAttempt(attempt);
+    const correction = this.corrections.get(attempt.id);
+    copy.startCorrection = correction ? { ...correction } : null;
+    return copy;
+  }
 
   async createAttempt(attempt: Attempt): Promise<void> {
     for (const existing of this.attempts.values()) {
@@ -82,13 +103,13 @@ export class MemoryAttemptStore implements AttemptStore {
 
   async getAttempt(attemptId: string): Promise<Attempt | null> {
     const attempt = this.attempts.get(attemptId);
-    return attempt ? cloneAttempt(attempt) : null;
+    return attempt ? this.view(attempt) : null;
   }
 
   async getAttemptBySessionId(sessionId: string): Promise<Attempt | null> {
     for (const attempt of this.attempts.values()) {
       if (attempt.sessionId === sessionId) {
-        return cloneAttempt(attempt);
+        return this.view(attempt);
       }
     }
     return null;
@@ -97,7 +118,7 @@ export class MemoryAttemptStore implements AttemptStore {
   async getOpenAttempt(): Promise<Attempt | null> {
     for (const attempt of this.attempts.values()) {
       if (isOpenAttempt(attempt)) {
-        return cloneAttempt(attempt);
+        return this.view(attempt);
       }
     }
     return null;
@@ -113,21 +134,23 @@ export class MemoryAttemptStore implements AttemptStore {
         latest = attempt;
       }
     }
-    return latest ? cloneAttempt(latest) : null;
+    return latest ? this.view(latest) : null;
   }
 
   async listAttempts(options?: AttemptListOptions): Promise<Attempt[]> {
     return [...this.attempts.values()]
+      .map((attempt) => this.view(attempt))
       .filter((attempt) => matchesKind(attempt, options))
       .sort((a, b) => b.armedAtMs - a.armedAtMs)
-      .map((attempt) => cloneAttempt(attempt));
+      .map((attempt) => this.view(attempt));
   }
 
   async listAttemptsForRoute(routeId: string, options?: AttemptListOptions): Promise<Attempt[]> {
     return [...this.attempts.values()]
+      .map((attempt) => this.view(attempt))
       .filter((attempt) => attempt.routeId === routeId && matchesKind(attempt, options))
       .sort((a, b) => b.armedAtMs - a.armedAtMs)
-      .map((attempt) => cloneAttempt(attempt));
+      .map((attempt) => this.view(attempt));
   }
 
   async listAttemptsForJourney(
@@ -137,6 +160,7 @@ export class MemoryAttemptStore implements AttemptStore {
     options?: AttemptListOptions,
   ): Promise<Attempt[]> {
     return [...this.attempts.values()]
+      .map((attempt) => this.view(attempt))
       .filter(
         (attempt) =>
           matchesKind(attempt, options) &&
@@ -145,7 +169,7 @@ export class MemoryAttemptStore implements AttemptStore {
           attempt.transportationMode === transportationMode,
       )
       .sort((a, b) => b.armedAtMs - a.armedAtMs)
-      .map((attempt) => cloneAttempt(attempt));
+      .map((attempt) => this.view(attempt));
   }
 
   async isPlaceReferenced(placeId: string): Promise<boolean> {
@@ -165,16 +189,16 @@ export class MemoryAttemptStore implements AttemptStore {
   async listAttemptsNeedingReconciliation(currentVersion: number): Promise<Attempt[]> {
     return [...this.attempts.values()]
       .filter(
-        (attempt) => attemptKind(attempt) === 'full' && attemptNeedsReconciliation(attempt, currentVersion),
+        (attempt) => storedAttemptKind(attempt) === 'full' && attemptNeedsReconciliation(attempt, currentVersion),
       )
       .sort((a, b) => b.armedAtMs - a.armedAtMs)
-      .map((attempt) => cloneAttempt(attempt));
+      .map((attempt) => this.view(attempt));
   }
 
   async peekFailedReconciliationAttemptId(): Promise<string | null> {
     let latest: Attempt | null = null;
     for (const attempt of this.attempts.values()) {
-      if (attempt.reconciliationStatus !== 'failed' || attemptKind(attempt) !== 'full') {
+      if (attempt.reconciliationStatus !== 'failed' || storedAttemptKind(attempt) !== 'full') {
         continue;
       }
       if (!latest || attempt.armedAtMs > latest.armedAtMs) {
@@ -184,7 +208,31 @@ export class MemoryAttemptStore implements AttemptStore {
     return latest?.id ?? null;
   }
 
+  async getStartCorrection(attemptId: string): Promise<AttemptStartCorrection | null> {
+    const correction = this.corrections.get(attemptId);
+    return correction ? { ...correction } : null;
+  }
+
+  async saveStartCorrection(correction: AttemptStartCorrection): Promise<void> {
+    const attempt = this.attempts.get(correction.attemptId);
+    if (!attempt) {
+      throw new StartCorrectionConflictError('The run no longer exists.');
+    }
+    if (storedAttemptKind(attempt) !== 'full' || attempt.lifecycle !== 'completed' || attempt.validity !== 'valid') {
+      throw new StartCorrectionConflictError('Only a completed, valid full run can start from a checkpoint.');
+    }
+    if (this.corrections.has(correction.attemptId)) {
+      throw new StartCorrectionConflictError('This run already has a corrected start.');
+    }
+    this.corrections.set(correction.attemptId, { ...correction });
+  }
+
+  async clearStartCorrection(attemptId: string): Promise<boolean> {
+    return this.corrections.delete(attemptId);
+  }
+
   async deleteAttempt(attemptId: string): Promise<void> {
+    this.corrections.delete(attemptId);
     this.attempts.delete(attemptId);
     for (const listener of this.deleteListeners) {
       listener(attemptId);

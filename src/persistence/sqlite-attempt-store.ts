@@ -8,14 +8,16 @@ import {
 } from '../domain/attempt';
 import { parseAttemptReconciliationStatus } from '../domain/attempt-reconciliation';
 import type { TransportationMode } from '../domain/route';
+import type { AttemptStartCorrection } from '../domain/start-correction';
 import {
   OpenAttemptExistsError,
+  StartCorrectionConflictError,
   type AttemptKindFilter,
   type AttemptListOptions,
   type AttemptStore,
 } from './attempt-store';
 import type { CompleteSessionInput } from './location-sample-store';
-import type { AttemptCheckpointCrossingRow, AttemptRow } from './schema';
+import type { AttemptCheckpointCrossingRow, AttemptRow, AttemptStartCorrectionRow } from './schema';
 import type { SqlExecutor } from './sql-executor';
 
 function mapCrossing(row: AttemptCheckpointCrossingRow): AttemptCheckpointCrossing {
@@ -29,7 +31,26 @@ function mapCrossing(row: AttemptCheckpointCrossingRow): AttemptCheckpointCrossi
   };
 }
 
-function mapAttempt(row: AttemptRow, crossings: AttemptCheckpointCrossing[]): Attempt {
+function mapCorrection(row: AttemptStartCorrectionRow): AttemptStartCorrection {
+  return {
+    attemptId: row.attempt_id,
+    checkpointId: row.checkpoint_id,
+    checkpointName: row.checkpoint_name,
+    checkpointLatitude: row.checkpoint_latitude,
+    checkpointLongitude: row.checkpoint_longitude,
+    checkpointRadiusMeters: row.checkpoint_radius_meters,
+    configVersion: row.config_version,
+    derivationVersion: row.derivation_version,
+    crossingAtMs: row.crossing_at_ms,
+    createdAtMs: row.created_at_ms,
+  };
+}
+
+function mapAttempt(
+  row: AttemptRow,
+  crossings: AttemptCheckpointCrossing[],
+  correction: AttemptStartCorrection | null = null,
+): Attempt {
   return {
     id: row.id,
     routeId: row.route_id,
@@ -53,16 +74,26 @@ function mapAttempt(row: AttemptRow, crossings: AttemptCheckpointCrossing[]): At
     kind: parseAttemptKind(row.kind),
     startCheckpointId: row.start_checkpoint_id ?? null,
     checkpointConfigVersion: row.checkpoint_config_version ?? null,
+    startCorrection: correction,
   };
 }
+
+const CORRECTED_EXISTS = `EXISTS (SELECT 1 FROM attempt_start_correction sc WHERE sc.attempt_id = attempt.id)`;
 
 /** SQL predicate for a kind filter; the default (and legacy NULL-safe) behaviour is `full` only. */
 function kindClause(options: AttemptListOptions | undefined, column = 'kind'): string {
   const kind: AttemptKindFilter = options?.kind ?? 'full';
-  if (kind === 'all') {
-    return '1 = 1';
+  switch (kind) {
+    case 'all':
+      return '1 = 1';
+    case 'recorded_full':
+      return `${column} = 'full'`;
+    case 'partial':
+      // Effective partials: armed at a checkpoint, or a full run whose competitive start was corrected.
+      return `(${column} = 'partial' OR ${CORRECTED_EXISTS})`;
+    default:
+      return `(${column} = 'full' AND NOT ${CORRECTED_EXISTS})`;
   }
-  return kind === 'partial' ? `${column} = 'partial'` : `${column} = 'full'`;
 }
 
 /** Upserts one attempt and replaces its crossings on `sql`; callers own the transaction. */
@@ -181,7 +212,7 @@ export class SqliteAttemptStore implements AttemptStore {
     if (!row) {
       return null;
     }
-    return mapAttempt(row, await this.loadCrossings(sql, attemptId));
+    return mapAttempt(row, await this.loadCrossings(sql, attemptId), await this.loadCorrection(sql, attemptId));
   }
 
   async getAttemptBySessionId(sessionId: string): Promise<Attempt | null> {
@@ -190,7 +221,7 @@ export class SqliteAttemptStore implements AttemptStore {
     if (!row) {
       return null;
     }
-    return mapAttempt(row, await this.loadCrossings(sql, row.id));
+    return mapAttempt(row, await this.loadCrossings(sql, row.id), await this.loadCorrection(sql, row.id));
   }
 
   async getOpenAttempt(): Promise<Attempt | null> {
@@ -201,7 +232,7 @@ export class SqliteAttemptStore implements AttemptStore {
     if (!row) {
       return null;
     }
-    return mapAttempt(row, await this.loadCrossings(sql, row.id));
+    return mapAttempt(row, await this.loadCrossings(sql, row.id), await this.loadCorrection(sql, row.id));
   }
 
   async getUnacknowledgedResult(): Promise<Attempt | null> {
@@ -217,7 +248,7 @@ export class SqliteAttemptStore implements AttemptStore {
     if (!row) {
       return null;
     }
-    return mapAttempt(row, await this.loadCrossings(sql, row.id));
+    return mapAttempt(row, await this.loadCrossings(sql, row.id), await this.loadCorrection(sql, row.id));
   }
 
   async listAttempts(options?: AttemptListOptions): Promise<Attempt[]> {
@@ -227,7 +258,7 @@ export class SqliteAttemptStore implements AttemptStore {
     );
     const attempts: Attempt[] = [];
     for (const row of rows) {
-      attempts.push(mapAttempt(row, await this.loadCrossings(sql, row.id)));
+      attempts.push(mapAttempt(row, await this.loadCrossings(sql, row.id), await this.loadCorrection(sql, row.id)));
     }
     return attempts;
   }
@@ -240,7 +271,7 @@ export class SqliteAttemptStore implements AttemptStore {
     );
     const attempts: Attempt[] = [];
     for (const row of rows) {
-      attempts.push(mapAttempt(row, await this.loadCrossings(sql, row.id)));
+      attempts.push(mapAttempt(row, await this.loadCrossings(sql, row.id), await this.loadCorrection(sql, row.id)));
     }
     return attempts;
   }
@@ -261,7 +292,7 @@ export class SqliteAttemptStore implements AttemptStore {
     );
     const attempts: Attempt[] = [];
     for (const row of rows) {
-      attempts.push(mapAttempt(row, await this.loadCrossings(sql, row.id)));
+      attempts.push(mapAttempt(row, await this.loadCrossings(sql, row.id), await this.loadCorrection(sql, row.id)));
     }
     return attempts;
   }
@@ -296,7 +327,7 @@ export class SqliteAttemptStore implements AttemptStore {
     );
     const attempts: Attempt[] = [];
     for (const row of rows) {
-      attempts.push(mapAttempt(row, await this.loadCrossings(sql, row.id)));
+      attempts.push(mapAttempt(row, await this.loadCrossings(sql, row.id), await this.loadCorrection(sql, row.id)));
     }
     return attempts;
   }
@@ -317,8 +348,59 @@ export class SqliteAttemptStore implements AttemptStore {
     await sql.withTransaction(async () => {
       await sql.run('DELETE FROM attempt_checkpoint_crossing WHERE attempt_id = ?', [attemptId]);
       await sql.run('DELETE FROM attempt_segment_result WHERE attempt_id = ?', [attemptId]);
+      await sql.run('DELETE FROM attempt_start_correction WHERE attempt_id = ?', [attemptId]);
       await sql.run('DELETE FROM attempt WHERE id = ?', [attemptId]);
     });
+  }
+
+  async getStartCorrection(attemptId: string): Promise<AttemptStartCorrection | null> {
+    return this.loadCorrection(await this.getSql(), attemptId);
+  }
+
+  async saveStartCorrection(correction: AttemptStartCorrection): Promise<void> {
+    const sql = await this.getSql();
+    await sql.withTransaction(async () => {
+      const row = await sql.getFirst<AttemptRow>('SELECT * FROM attempt WHERE id = ?', [correction.attemptId]);
+      if (!row) {
+        throw new StartCorrectionConflictError('The run no longer exists.');
+      }
+      if (row.kind !== 'full' || row.lifecycle !== 'completed' || row.validity !== 'valid') {
+        throw new StartCorrectionConflictError('Only a completed, valid full run can start from a checkpoint.');
+      }
+      if (await this.loadCorrection(sql, correction.attemptId)) {
+        throw new StartCorrectionConflictError('This run already has a corrected start.');
+      }
+      await sql.run(
+        `INSERT INTO attempt_start_correction (
+           attempt_id, checkpoint_id, checkpoint_name, checkpoint_latitude, checkpoint_longitude,
+           checkpoint_radius_meters, config_version, derivation_version, crossing_at_ms, created_at_ms
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          correction.attemptId,
+          correction.checkpointId,
+          correction.checkpointName,
+          correction.checkpointLatitude,
+          correction.checkpointLongitude,
+          correction.checkpointRadiusMeters,
+          correction.configVersion,
+          correction.derivationVersion,
+          correction.crossingAtMs,
+          correction.createdAtMs,
+        ],
+      );
+    });
+  }
+
+  async clearStartCorrection(attemptId: string): Promise<boolean> {
+    const sql = await this.getSql();
+    let existed = false;
+    await sql.withTransaction(async () => {
+      existed = (await this.loadCorrection(sql, attemptId)) != null;
+      if (existed) {
+        await sql.run('DELETE FROM attempt_start_correction WHERE attempt_id = ?', [attemptId]);
+      }
+    });
+    return existed;
   }
 
   async acknowledgeResult(attemptId: string): Promise<void> {
@@ -328,6 +410,14 @@ export class SqliteAttemptStore implements AttemptStore {
 
   private async writeAttempt(sql: SqlExecutor, attempt: Attempt): Promise<void> {
     await writeAttemptRecord(sql, attempt);
+  }
+
+  private async loadCorrection(sql: SqlExecutor, attemptId: string): Promise<AttemptStartCorrection | null> {
+    const row = await sql.getFirst<AttemptStartCorrectionRow>(
+      'SELECT * FROM attempt_start_correction WHERE attempt_id = ?',
+      [attemptId],
+    );
+    return row ? mapCorrection(row) : null;
   }
 
   private async loadCrossings(sql: SqlExecutor, attemptId: string): Promise<AttemptCheckpointCrossing[]> {

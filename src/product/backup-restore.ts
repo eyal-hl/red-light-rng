@@ -144,6 +144,7 @@ export function terminalizeRestoredLiveState(payload: BackupPayload): {
         route_id: null,
         crossings: [],
         segment_results: [],
+        start_correction: null,
         // Partial runs never take part in path-variant reconciliation.
         reconciliation_status: 'reconciled',
         reconciliation_version: CURRENT_ATTEMPT_RECONCILIATION_VERSION,
@@ -211,6 +212,7 @@ export function terminalizeRestoredLiveState(payload: BackupPayload): {
       route_id: null,
       crossings: [],
       segment_results: [],
+      start_correction: null,
       // Derived path/checkpoint assignment is recomputed from the stored samples on next startup.
       reconciliation_status: completed ? 'pending' : 'reconciled',
       reconciliation_version: completed ? 0 : CURRENT_ATTEMPT_RECONCILIATION_VERSION,
@@ -272,6 +274,7 @@ const WIPE_ORDER = [
   'recalc_job_item',
   'recalc_job',
   'attempt_segment_result',
+  'attempt_start_correction',
   'attempt_checkpoint_crossing',
   'attempt',
   'competitive_checkpoint',
@@ -553,6 +556,40 @@ async function writePayload(sql: SqlExecutor, payload: BackupPayload): Promise<v
   );
   await insertRows(
     sql,
+    'attempt_start_correction',
+    [
+      'attempt_id',
+      'checkpoint_id',
+      'checkpoint_name',
+      'checkpoint_latitude',
+      'checkpoint_longitude',
+      'checkpoint_radius_meters',
+      'config_version',
+      'derivation_version',
+      'crossing_at_ms',
+      'created_at_ms',
+    ],
+    payload.attempts.flatMap((a) =>
+      a.start_correction
+        ? [
+            [
+              a.id,
+              a.start_correction.checkpoint_id,
+              a.start_correction.checkpoint_name,
+              a.start_correction.checkpoint_latitude,
+              a.start_correction.checkpoint_longitude,
+              a.start_correction.checkpoint_radius_meters,
+              a.start_correction.config_version,
+              a.start_correction.derivation_version,
+              a.start_correction.crossing_at_ms,
+              a.start_correction.created_at_ms,
+            ],
+          ]
+        : [],
+    ),
+  );
+  await insertRows(
+    sql,
     'attempt_checkpoint_crossing',
     ['id', 'attempt_id', 'checkpoint_id', 'checkpoint_name', 'checkpoint_progress_m', 'crossed_at_ms'],
     payload.attempts.flatMap((a) =>
@@ -609,6 +646,7 @@ export async function restoreBackupPayload(sql: SqlExecutor, parsed: BackupPaylo
         competitive_checkpoint_config: await tableCount(tx, 'competitive_checkpoint_config'),
         competitive_checkpoint: await tableCount(tx, 'competitive_checkpoint'),
         attempt_segment_result: await tableCount(tx, 'attempt_segment_result'),
+        attempt_start_correction: await tableCount(tx, 'attempt_start_correction'),
         app_setting: await tableCount(tx, 'app_setting'),
       };
       if ((await tableCount(tx, 'recalc_job')) !== 0 || (await tableCount(tx, 'recalc_job_item')) !== 0) {
@@ -626,6 +664,7 @@ export async function restoreBackupPayload(sql: SqlExecutor, parsed: BackupPaylo
         actual.competitive_checkpoint_config !== expected.competitive_checkpoint_configs ||
         actual.competitive_checkpoint !== expected.competitive_checkpoints ||
         actual.attempt_segment_result !== expected.attempt_segment_results ||
+        actual.attempt_start_correction !== expected.attempt_start_corrections ||
         actual.app_setting !== expected.settings
       ) {
         throw new BackupError('restore_failed', 'Restored record counts do not match the backup.');

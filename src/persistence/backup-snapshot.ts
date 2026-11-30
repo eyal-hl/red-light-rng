@@ -4,6 +4,7 @@ import {
   type BackupAttempt,
   type BackupAttemptCrossing,
   type BackupAttemptSegmentResult,
+  type BackupAttemptStartCorrection,
   type BackupCompetitiveCheckpoint,
   type BackupCompetitiveCheckpointConfig,
   type BackupLocationSample,
@@ -129,6 +130,18 @@ export const BACKUP_SCHEMA_COVERAGE: Record<string, Record<string, string>> = {
     longitude: 'competitive_checkpoint_configs[].checkpoints[].longitude',
     radius_meters: 'competitive_checkpoint_configs[].checkpoints[].radius_meters',
   },
+  attempt_start_correction: {
+    attempt_id: 'implicit: nested under attempts[]',
+    checkpoint_id: 'attempts[].start_correction.checkpoint_id',
+    checkpoint_name: 'attempts[].start_correction.checkpoint_name',
+    checkpoint_latitude: 'attempts[].start_correction.checkpoint_latitude',
+    checkpoint_longitude: 'attempts[].start_correction.checkpoint_longitude',
+    checkpoint_radius_meters: 'attempts[].start_correction.checkpoint_radius_meters',
+    config_version: 'attempts[].start_correction.config_version',
+    derivation_version: 'attempts[].start_correction.derivation_version',
+    crossing_at_ms: 'attempts[].start_correction.crossing_at_ms',
+    created_at_ms: 'attempts[].start_correction.created_at_ms',
+  },
   attempt_segment_result: {
     id: 'attempts[].segment_results[].id',
     attempt_id: 'implicit: nested under attempts[]',
@@ -243,6 +256,11 @@ async function readPayload(sql: SqlExecutor): Promise<BackupPayload> {
             status, unavailable_reason, started_at_ms, ended_at_ms, duration_ms, derived_at_ms
      FROM attempt_segment_result ORDER BY attempt_id, id`,
   );
+  const correctionRows = await sql.getAll<BackupAttemptStartCorrection & { attempt_id: string }>(
+    `SELECT attempt_id, checkpoint_id, checkpoint_name, checkpoint_latitude, checkpoint_longitude,
+            checkpoint_radius_meters, config_version, derivation_version, crossing_at_ms, created_at_ms
+     FROM attempt_start_correction ORDER BY attempt_id`,
+  );
   const configRows = await sql.getAll<Omit<BackupCompetitiveCheckpointConfig, 'checkpoints'>>(
     `SELECT id, origin_place_id, destination_place_id, transportation_mode, version, status, created_at_ms
      FROM competitive_checkpoint_config
@@ -281,6 +299,10 @@ async function readPayload(sql: SqlExecutor): Promise<BackupPayload> {
     list.push(result);
     segmentsByAttempt.set(attemptId, list);
   }
+  const correctionByAttempt = new Map<string, BackupAttemptStartCorrection>();
+  for (const { attempt_id: attemptId, ...correction } of correctionRows) {
+    correctionByAttempt.set(attemptId, correction);
+  }
   const checkpointsByConfig = new Map<string, BackupCompetitiveCheckpoint[]>();
   for (const { config_id: configId, ...checkpoint } of checkpointConfigRows) {
     const list = checkpointsByConfig.get(configId) ?? [];
@@ -313,6 +335,7 @@ async function readPayload(sql: SqlExecutor): Promise<BackupPayload> {
           ...row,
           crossings: crossingsByAttempt.get(row.id as string) ?? [],
           segment_results: segmentsByAttempt.get(row.id as string) ?? [],
+          start_correction: correctionByAttempt.get(row.id as string) ?? null,
         }) as unknown as BackupAttempt,
     ),
     competitive_checkpoint_configs: configRows.map((row) => ({

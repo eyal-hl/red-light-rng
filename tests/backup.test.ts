@@ -281,7 +281,7 @@ describe('backup format and deterministic serialization', () => {
     assert.equal(document.backup_format_version, CURRENT_BACKUP_FORMAT_VERSION);
     assert.equal(document.created_at_ms, CREATED_AT_MS);
     assert.equal(document.created_at_utc, new Date(CREATED_AT_MS).toISOString());
-    assert.deepEqual(document.source, { app_version: '0.1.0', schema_version: 15 });
+    assert.deepEqual(document.source, { app_version: '0.1.0', schema_version: 16 });
     assert.deepEqual(document.counts, {
       places: 3,
       routes: 2,
@@ -294,6 +294,7 @@ describe('backup format and deterministic serialization', () => {
       competitive_checkpoint_configs: 0,
       competitive_checkpoints: 0,
       attempt_segment_results: 0,
+      attempt_start_corrections: 0,
       settings: 1,
     });
     assert.equal(document.integrity.algorithm, 'sha256');
@@ -597,7 +598,7 @@ describe('backup validation rejects bad files with zero writes', () => {
     {
       name: 'future format version',
       code: 'unsupported_version',
-      make: (text) => text.replace('"backup_format_version":3', '"backup_format_version":4'),
+      make: (text) => text.replace('"backup_format_version":4', '"backup_format_version":5'),
     },
     {
       name: 'future format version with valid checksum',
@@ -1350,7 +1351,7 @@ describe('independent Place departure and arrival radii (#77)', () => {
   }
 
   it('exports both radii (legacy column excluded) in the current format', async () => {
-    assert.equal(CURRENT_BACKUP_FORMAT_VERSION, 3);
+    assert.equal(CURRENT_BACKUP_FORMAT_VERSION, 4);
     const sql = await openMigratedDb();
     await seedRepresentativeHistory(sql);
     await sql.run(
@@ -1398,12 +1399,12 @@ describe('independent Place departure and arrival radii (#77)', () => {
     // A genuine format-1 file predates the #81 fields: strip them so the adapters are exercised.
     delete legacy.payload.competitive_checkpoint_configs;
     legacy.payload.attempts = legacy.payload.attempts.map((attempt: Record<string, any>) => {
-      const { kind: _k, start_checkpoint_id: _s, checkpoint_config_version: _c, segment_results: _r, ...rest } = attempt;
+      const { kind: _k, start_checkpoint_id: _s, checkpoint_config_version: _c, segment_results: _r, start_correction: _sc, ...rest } = attempt;
       return rest;
     });
     legacy.counts = Object.fromEntries(
       Object.entries(legacy.counts).filter(
-        ([key]) => !['competitive_checkpoint_configs', 'competitive_checkpoints', 'attempt_segment_results'].includes(key),
+        ([key]) => !['competitive_checkpoint_configs', 'competitive_checkpoints', 'attempt_segment_results', 'attempt_start_corrections'].includes(key),
       ),
     );
     legacy.payload.places = legacy.payload.places.map((place: Record<string, any>) => {

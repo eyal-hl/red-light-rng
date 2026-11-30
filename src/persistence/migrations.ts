@@ -630,6 +630,31 @@ export const MIGRATIONS: Migration[] = [
       await addColumnIfMissing(sql, 'recalc_job_item', 'staged_segments_json', `staged_segments_json TEXT`);
     },
   },
+  {
+    // Post-run competitive start correction (#81, DEC-016 addendum). Purely additive: one new
+    // table. It is a user-confirmed classification overlay, durable data (NOT derived rows), so
+    // segment recalculation and stale-version pruning never delete it. Every existing attempt has
+    // no correction, so rankings/PB/statistics are unchanged. No attempt, sample or result row is
+    // rewritten.
+    version: 16,
+    async up(sql) {
+      await sql.exec(`
+        CREATE TABLE IF NOT EXISTS attempt_start_correction (
+          attempt_id TEXT PRIMARY KEY NOT NULL,
+          checkpoint_id TEXT NOT NULL,
+          checkpoint_name TEXT NOT NULL,
+          checkpoint_latitude REAL NOT NULL,
+          checkpoint_longitude REAL NOT NULL,
+          checkpoint_radius_meters REAL NOT NULL,
+          config_version INTEGER NOT NULL,
+          derivation_version INTEGER NOT NULL,
+          crossing_at_ms REAL NOT NULL,
+          created_at_ms INTEGER NOT NULL,
+          FOREIGN KEY (attempt_id) REFERENCES attempt(id) ON DELETE CASCADE
+        );
+      `);
+    },
+  },
 ];
 
 async function listTableColumns(sql: SqlExecutor, table: string): Promise<Set<string>> {

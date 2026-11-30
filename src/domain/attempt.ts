@@ -1,5 +1,6 @@
 import type { TransportationMode } from './route';
 import type { AttemptReconciliationStatus } from './attempt-reconciliation';
+import type { AttemptStartCorrection } from './start-correction';
 
 export type AttemptLifecycle = 'armed' | 'active' | 'completed' | 'cancelled' | 'abandoned' | 'ended';
 
@@ -62,17 +63,56 @@ export type Attempt = {
   startCheckpointId?: string | null;
   /** Partial attempts only: the competitive checkpoint configuration version the start refers to. */
   checkpointConfigVersion?: number | null;
+  /**
+   * Post-run competitive start correction (DEC-016 addendum): a user-confirmed classification
+   * overlay hydrated from its own record by the attempt stores. It never changes the stored
+   * `kind` or any official time; saving an attempt never writes it.
+   */
+  startCorrection?: AttemptStartCorrection | null;
 };
 
-export function attemptKind(attempt: Pick<Attempt, 'kind'>): AttemptKind {
+/** The kind persisted on the attempt row: `partial` only for a run armed at a checkpoint. */
+export function storedAttemptKind(attempt: Pick<Attempt, 'kind'>): AttemptKind {
   return attempt.kind === 'partial' ? 'partial' : 'full';
 }
 
-export function isFullAttempt(attempt: Pick<Attempt, 'kind'>): boolean {
+export function isStartCorrected(attempt: Pick<Partial<Attempt>, 'startCorrection'>): boolean {
+  return attempt.startCorrection != null;
+}
+
+/**
+ * THE canonical effective kind (DEC-016). A corrected full attempt is `partial` from its selected
+ * checkpoint onward, so every full-route ranking, PB, median, statistic, prefix reference sample and
+ * pool-membership test that asks `isFullAttempt` / `attemptKind` excludes it. Code that needs the
+ * persisted classification (arming, timing replay, reconciliation) uses `storedAttemptKind`.
+ */
+export function attemptKind(attempt: Pick<Attempt, 'kind'> & Pick<Partial<Attempt>, 'startCorrection'>): AttemptKind {
+  return storedAttemptKind(attempt) === 'partial' || isStartCorrected(attempt) ? 'partial' : 'full';
+}
+
+/** The start the competitive boards use: the corrected crossing, else the observed official start. */
+export function competitiveStartedAtMs(
+  attempt: Pick<Attempt, 'startedAtMs'> & Pick<Partial<Attempt>, 'startCorrection'>,
+): number | null {
+  return attempt.startCorrection?.crossingAtMs ?? attempt.startedAtMs;
+}
+
+/** Elapsed time from the competitive start to the finish (equals `officialTimeMs` when uncorrected). */
+export function competitiveElapsedMs(
+  attempt: Pick<Attempt, 'startedAtMs' | 'finishedAtMs'> & Pick<Partial<Attempt>, 'startCorrection'>,
+): number | null {
+  const start = competitiveStartedAtMs(attempt);
+  if (start == null || attempt.finishedAtMs == null) {
+    return null;
+  }
+  return Math.max(0, attempt.finishedAtMs - start);
+}
+
+export function isFullAttempt(attempt: Pick<Attempt, 'kind'> & Pick<Partial<Attempt>, 'startCorrection'>): boolean {
   return attemptKind(attempt) === 'full';
 }
 
-export function isPartialAttempt(attempt: Pick<Attempt, 'kind'>): boolean {
+export function isPartialAttempt(attempt: Pick<Attempt, 'kind'> & Pick<Partial<Attempt>, 'startCorrection'>): boolean {
   return attemptKind(attempt) === 'partial';
 }
 
@@ -119,7 +159,7 @@ export type IncompleteAttemptLabel =
 
 /** A partial DNF is a clearly labeled non-result, never a full-route DNF. */
 export function incompleteAttemptLabel(
-  attempt: Pick<Attempt, 'lifecycle' | 'startedAtMs'> & Pick<Partial<Attempt>, 'kind'>,
+  attempt: Pick<Attempt, 'lifecycle' | 'startedAtMs'> & Pick<Partial<Attempt>, 'kind' | 'startCorrection'>,
 ): IncompleteAttemptLabel | null {
   if (attempt.lifecycle !== 'ended') {
     return null;

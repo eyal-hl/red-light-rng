@@ -132,9 +132,9 @@ async function seedCompetitiveHistory(sql: SqlExecutor): Promise<void> {
   ]);
 }
 
-describe('backup format 3: competitive checkpoints and partial attempts (#81)', () => {
-  it('declares format 3 and maps every new column in the coverage map', () => {
-    assert.equal(CURRENT_BACKUP_FORMAT_VERSION, 3);
+describe('backup format 3+: competitive checkpoints and partial attempts (#81)', () => {
+  it('declares the current format and maps every new column in the coverage map', () => {
+    assert.equal(CURRENT_BACKUP_FORMAT_VERSION, 4);
     assert.equal(BACKUP_SCHEMA_COVERAGE.attempt!.kind, 'attempts[].kind');
     assert.equal(BACKUP_SCHEMA_COVERAGE.attempt!.start_checkpoint_id, 'attempts[].start_checkpoint_id');
     assert.equal(BACKUP_SCHEMA_COVERAGE.attempt!.checkpoint_config_version, 'attempts[].checkpoint_config_version');
@@ -149,7 +149,7 @@ describe('backup format 3: competitive checkpoints and partial attempts (#81)', 
     await seedCompetitiveHistory(source);
     const exported = await exportBackup(source, { nowMs: NOW, appVersion: '0.1.0' });
     const document = JSON.parse(exported.text);
-    assert.equal(document.backup_format_version, 3);
+    assert.equal(document.backup_format_version, 4);
     assert.equal(document.counts.competitive_checkpoint_configs, 2);
     assert.equal(document.counts.competitive_checkpoints, 3);
     assert.equal(document.counts.attempt_segment_results, 3);
@@ -200,12 +200,13 @@ describe('backup format 3: competitive checkpoints and partial attempts (#81)', 
     legacy.source.schema_version = 13;
     delete legacy.payload.competitive_checkpoint_configs;
     legacy.payload.attempts = legacy.payload.attempts.map((attempt: Record<string, unknown>) => {
-      const { kind: _k, start_checkpoint_id: _s, checkpoint_config_version: _c, segment_results: _r, ...rest } = attempt;
+      const { kind: _k, start_checkpoint_id: _s, checkpoint_config_version: _c, segment_results: _r, start_correction: _sc, ...rest } = attempt;
       return rest;
     });
     delete legacy.counts.competitive_checkpoint_configs;
     delete legacy.counts.competitive_checkpoints;
     delete legacy.counts.attempt_segment_results;
+    delete legacy.counts.attempt_start_corrections;
     const legacyText = resign(legacy);
 
     const parsed = parseBackup(legacyText);
