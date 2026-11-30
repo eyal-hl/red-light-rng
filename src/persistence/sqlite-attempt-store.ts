@@ -74,7 +74,8 @@ function mapAttempt(
     kind: parseAttemptKind(row.kind),
     startCheckpointId: row.start_checkpoint_id ?? null,
     checkpointConfigVersion: row.checkpoint_config_version ?? null,
-    startCorrection: correction,
+    // Absent (not null) when the attempt keeps its original start, like every other optional field.
+    ...(correction ? { startCorrection: correction } : {}),
   };
 }
 

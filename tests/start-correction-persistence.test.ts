@@ -126,7 +126,7 @@ for (const kind of ['memory', 'sqlite'] as const) {
       assert.equal(await store.clearStartCorrection('fixed'), true);
       assert.equal(await store.clearStartCorrection('fixed'), false, 'second revert is a no-op');
       const restored = (await store.getAttempt('fixed'))!;
-      assert.equal(restored.startCorrection, null);
+      assert.equal(restored.startCorrection ?? null, null);
       assert.equal(attemptKind(restored), 'full');
       assert.equal(officialTimeMs(restored), 65_000);
       assert.equal((await store.listAttempts({ kind: 'all' })).filter((a) => a.id === 'fixed').length, 1, 'no duplicates');

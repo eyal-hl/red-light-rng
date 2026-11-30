@@ -1,4 +1,4 @@
-import type { Attempt } from '../domain/attempt';
+import { attemptKind as effectiveAttemptKind, competitiveElapsedMs, officialTimeMs, type Attempt } from '../domain/attempt';
 import {
   validateCompetitiveCheckpoints,
   DEFAULT_COMPETITIVE_CHECKPOINT_RADIUS_METERS,
@@ -17,6 +17,13 @@ import {
 } from '../domain/segment-derivation';
 import type { PotentialRecordResult } from '../domain/potential-record';
 import type { SegmentBoard, SegmentBoardEntry } from '../domain/segment-leaderboard';
+import {
+  correctionAllowsResult,
+  START_CORRECTION_UNAVAILABLE_MESSAGES,
+  START_CORRECTION_UNAVAILABLE_TITLE,
+  type StartCorrectionOption,
+  type StartCorrectionVerdict,
+} from '../domain/start-correction';
 
 /**
  * Pure view-model builders for the competitive checkpoint UI (#81 stage 3): the checkpoint editor,
@@ -222,7 +229,10 @@ export function resolveSegmentSelection(selection: string, boards: readonly Segm
     : FULL_ROUTE_SELECTION;
 }
 
-export function sourceLabel(kind: 'full' | 'partial'): string {
+export function sourceLabel(kind: 'full' | 'partial' | 'corrected'): string {
+  if (kind === 'corrected') {
+    return 'CORRECTED START';
+  }
   return kind === 'partial' ? 'PARTIAL START' : 'FULL RUN';
 }
 
@@ -278,9 +288,22 @@ export type AttemptSegmentRow = {
 export type AttemptSegmentsView = {
   state: AttemptSegmentsState;
   message: string | null;
+  /** Effective kind: `partial` also covers a full run whose competitive start was corrected. */
   attemptKind: 'full' | 'partial';
   startCheckpointName: string | null;
+  /** Set when the run's competitive start was corrected after the run (DEC-016 addendum). */
+  correction: StartCorrectionSummary | null;
   rows: AttemptSegmentRow[];
+};
+
+export type StartCorrectionSummary = {
+  checkpointName: string;
+  /** From the corrected start to the official finish; null when the finish is unknown. */
+  competitiveMs: number | null;
+  /** The official full elapsed time, preserved for provenance and undo. */
+  recordedMs: number | null;
+  state: 'applied' | 'unavailable';
+  unavailableMessage: string | null;
 };
 
 export const SEGMENT_UNAVAILABLE_LABELS: Record<SegmentUnavailableReason, string> = {
@@ -345,19 +368,45 @@ export function buildAttemptSegmentsView(input: {
   /** True while a post-run derivation is still expected. */
   derivationPending?: boolean;
   eligible: boolean;
+  /** Verdict of the attempt's start correction against the current configuration, when it has one. */
+  correctionVerdict?: StartCorrectionVerdict | null;
 }): AttemptSegmentsView {
   const { attempt, config } = input;
-  const attemptKind = attempt.kind === 'partial' ? 'partial' : 'full';
-  const startCheckpointName =
-    attemptKind === 'partial'
+  const correction = attempt.startCorrection ?? null;
+  const verdict = input.correctionVerdict ?? null;
+  const attemptKind = effectiveAttemptKind(attempt);
+  const startCheckpointName = correction
+    ? correction.checkpointName
+    : attemptKind === 'partial'
       ? (config?.checkpoints.find((item) => item.id === attempt.startCheckpointId)?.name ?? null)
       : null;
-  const base = { attemptKind, startCheckpointName } as const;
+  const correctionSummary: StartCorrectionSummary | null = correction
+    ? {
+        checkpointName: correction.checkpointName,
+        competitiveMs: competitiveElapsedMs(attempt),
+        recordedMs: officialTimeMs(attempt),
+        state: verdict?.state === 'applied' ? 'applied' : 'unavailable',
+        unavailableMessage:
+          verdict?.state === 'unavailable'
+            ? `${START_CORRECTION_UNAVAILABLE_TITLE}. ${START_CORRECTION_UNAVAILABLE_MESSAGES[verdict.reason]}`
+            : null,
+      }
+    : null;
+  const base = { attemptKind, startCheckpointName, correction: correctionSummary } as const;
   if (!config || config.checkpoints.length === 0) {
     return { ...base, state: 'unconfigured', message: null, rows: [] };
   }
   if (!input.eligible) {
     return { ...base, state: 'not_applicable', message: SEGMENTS_NOT_APPLICABLE_MESSAGE, rows: [] };
+  }
+  if (correction && verdict?.state !== 'applied') {
+    // Evidence no longer holds: show it plainly; the attempt is on no board (never silently full).
+    return {
+      ...base,
+      state: 'ready',
+      message: correctionSummary?.unavailableMessage ?? START_CORRECTION_UNAVAILABLE_TITLE,
+      rows: [],
+    };
   }
   if (input.results.length === 0) {
     return input.derivationPending
@@ -366,6 +415,7 @@ export function buildAttemptSegmentsView(input: {
   }
   const boardsByKey = new Map(input.boards.map((board) => [board.key, board]));
   const rows: AttemptSegmentRow[] = [...input.results]
+    .filter((result) => !correction || !config || (verdict != null && correctionAllowsResult(verdict, config, result)))
     .map((result): AttemptSegmentRow => {
       const key = segmentKey(result.fromCheckpointId, result.toCheckpointId);
       const board = boardsByKey.get(key);
@@ -423,6 +473,9 @@ export type PartialRunRow = {
   finishedAtMs: number | null;
   /** Official time of a completed partial; null for a partial DNF (a labeled non-result). */
   officialTimeMs: number | null;
+  /** Corrected runs: the official full elapsed time kept for provenance (`officialTimeMs` is then the corrected suffix). */
+  recordedTimeMs: number | null;
+  corrected: boolean;
   label: string;
   startCheckpointName: string | null;
   hidden: boolean;
@@ -434,20 +487,24 @@ export function partialRunRows(
   checkpointName: (attempt: Attempt) => string | null,
 ): PartialRunRow[] {
   return attempts
-    .filter((attempt) => attempt.kind === 'partial' && !(attempt.lifecycle === 'ended' && attempt.hiddenIncomplete === true))
+    .filter(
+      (attempt) =>
+        effectiveAttemptKind(attempt) === 'partial' && !(attempt.lifecycle === 'ended' && attempt.hiddenIncomplete === true),
+    )
     .filter((attempt) => attempt.lifecycle === 'completed' || attempt.lifecycle === 'ended')
     .map((attempt) => {
       const done = attempt.lifecycle === 'completed' && attempt.validity === 'valid';
       const started = attempt.startedAtMs != null;
+      const corrected = attempt.startCorrection != null;
       return {
         attemptId: attempt.id,
         armedAtMs: attempt.armedAtMs,
         finishedAtMs: attempt.finishedAtMs,
-        officialTimeMs:
-          done && attempt.startedAtMs != null && attempt.finishedAtMs != null
-            ? Math.max(0, attempt.finishedAtMs - attempt.startedAtMs)
-            : null,
-        label: done ? 'PARTIAL' : started ? 'PARTIAL DID NOT FINISH' : 'PARTIAL DID NOT START',
+        // The competitive time: from the corrected crossing for a corrected run, else the official time.
+        officialTimeMs: done ? competitiveElapsedMs(attempt) : null,
+        recordedTimeMs: corrected && done ? officialTimeMs(attempt) : null,
+        corrected,
+        label: corrected ? 'CORRECTED START' : done ? 'PARTIAL' : started ? 'PARTIAL DID NOT FINISH' : 'PARTIAL DID NOT START',
         startCheckpointName: checkpointName(attempt),
         hidden: false,
       };
@@ -551,4 +608,54 @@ export function describePotentialRecord(
     sampleLine,
     rows: [row(result.best, 'best_case', 'Best case (optimistic)'), row(result.typical, 'typical', 'Typical (median)')],
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Post-run start correction ("Change competitive start")
+// ---------------------------------------------------------------------------------------------
+
+export const START_CORRECTION_ACTION_LABEL = 'Change competitive start';
+export const START_CORRECTION_REVERT_LABEL = 'Revert to original start';
+export const START_CORRECTION_REVERT_MESSAGE =
+  'The run goes back to its original start. It counts on the full-route board and its earlier segment boards again, and its checkpoint-start boards stay as they were.';
+
+export type StartCorrectionPanelView =
+  /** Nothing to show: no checkpoints, DNF/invalid run, partial, or no eligible checkpoint. */
+  | { state: 'hidden' }
+  | {
+      state: 'offer';
+      originName: string;
+      /** The official full elapsed time (the default competitive time). */
+      recordedMs: number | null;
+      options: StartCorrectionOption[];
+      blockReason: string | null;
+    }
+  | {
+      state: 'applied' | 'unavailable';
+      originName: string;
+      checkpointName: string;
+      competitiveMs: number | null;
+      recordedMs: number | null;
+      message: string | null;
+      blockReason: string | null;
+    };
+
+/** Plain-language confirmation shown before a correction is applied. */
+export function startCorrectionConfirmMessage(
+  option: StartCorrectionOption,
+  originName: string,
+  formatMs: (ms: number) => string,
+): string {
+  const boards = option.boards.length > 0 ? option.boards.map((board) => board.label).join(', ') : 'none';
+  return [
+    `Start from ${option.checkpointName}? The ${originName} → ${option.checkpointName} walking prefix is excluded, and this run's competitive time becomes ${formatMs(option.suffixDurationMs)}.`,
+    `It will no longer count on the full-route board or on the boards of segments before ${option.checkpointName}.`,
+    `It will count on: ${boards}.`,
+    'The recorded GPS and the official full time are kept, and you can revert at any time.',
+  ].join('\n\n');
+}
+
+export function startCorrectionOptionSummary(option: StartCorrectionOption, formatMs: (ms: number) => string): string {
+  const boards = option.boards.length > 0 ? option.boards.map((board) => board.label).join(' · ') : 'no boards';
+  return `${formatMs(option.suffixDurationMs)} · counts on ${boards}`;
 }

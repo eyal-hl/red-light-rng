@@ -21,8 +21,9 @@ import type { CompleteSessionInput, LocationSampleStore } from './location-sampl
 
 /** Stored form of an attempt: the correction overlay is held separately and never written by `saveAttempt`. */
 function cloneAttempt(attempt: Attempt): Attempt {
+  const { startCorrection: _overlay, ...stored } = attempt;
   return {
-    ...attempt,
+    ...stored,
     hiddenIncomplete: attempt.hiddenIncomplete === true,
     reconciliationStatus: parseAttemptReconciliationStatus(attempt.reconciliationStatus),
     reconciliationVersion: attempt.reconciliationVersion ?? 0,
@@ -30,7 +31,6 @@ function cloneAttempt(attempt: Attempt): Attempt {
     startCheckpointId: attempt.startCheckpointId ?? null,
     checkpointConfigVersion: attempt.checkpointConfigVersion ?? null,
     crossings: attempt.crossings.map((crossing) => ({ ...crossing })),
-    startCorrection: null,
   };
 }
 
@@ -62,7 +62,9 @@ export class MemoryAttemptStore implements AttemptStore {
   private view(attempt: Attempt): Attempt {
     const copy = cloneAttempt(attempt);
     const correction = this.corrections.get(attempt.id);
-    copy.startCorrection = correction ? { ...correction } : null;
+    if (correction) {
+      copy.startCorrection = { ...correction };
+    }
     return copy;
   }
 

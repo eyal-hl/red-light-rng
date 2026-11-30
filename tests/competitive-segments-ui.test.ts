@@ -224,7 +224,7 @@ describe('UI wiring (#81)', () => {
   it('post-run segments load asynchronously inside their own component and never gate back/done', () => {
     assert.match(panel, /useEffect\(/);
     assert.match(panel, /\.loadAttemptSegments\(attempt\.id, \{ deriveIfMissing \}\)/);
-    assert.match(result, /<AttemptSegmentsPanel\s+key=\{attempt\.id\}/);
+    assert.match(result, /<AttemptSegmentsPanel\s+key=\{`\$\{attempt\.id\}-\$\{attempt\.startCorrection\?\.crossingAtMs \?\? 'none'\}`\}/);
     assert.match(app, /segments=\{workspace\.segments\}\s+deriveSegmentsIfMissing/);
     assert.doesNotMatch(app.slice(app.indexOf('const showAttemptResult')), /loadAttemptSegments/);
     // Only the post-run screen may derive on demand; history/detail show stale instead of backfilling.

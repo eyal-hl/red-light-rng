@@ -77,6 +77,10 @@ export function fingerprintAttempt(attempt: Attempt): string {
     attempt.reconciliationStatus ?? 'pending',
     String(attempt.reconciliationVersion ?? 0),
     crossings,
+    // A start correction changes the effective classification, so it must change every derived key.
+    attempt.startCorrection
+      ? `corr:${attempt.startCorrection.checkpointId}:${attempt.startCorrection.configVersion}:${attempt.startCorrection.crossingAtMs}`
+      : '',
   ].join('|');
 }
 

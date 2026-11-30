@@ -1111,6 +1111,89 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
     [attemptResult, showAttemptResult, workspace],
   );
 
+  /**
+   * Post-run competitive start correction (#81): applies or reverts through the service (which
+   * enforces the run/recalculation interlocks), then reloads the result immediately on the same
+   * surface so rank, PB and segment sections reflect the new classification at once.
+   */
+  const changeStartCorrection = useCallback(
+    async (
+      attemptId: string,
+      run: (service: NonNullable<typeof workspace.segments>) => Promise<{ ok: true; attempt: Attempt } | { ok: false; reason: string }>,
+      failureMessage: string,
+    ) => {
+      const service = workspace.segments;
+      if (!service) {
+        return;
+      }
+      const captured = captureResultWork(resultSessionRef.current);
+      const stayOnDetail = screenRef.current.kind === 'attempt-detail';
+      setBusy(true);
+      setError(null);
+      try {
+        const result = await run(service);
+        if (!result.ok) {
+          setError(result.reason);
+          return;
+        }
+        setSegmentsRefreshKey((value) => value + 1);
+        const updated = result.attempt;
+        if (!modeUpdateMayReopen(resultSessionRef.current, captured, attemptId)) {
+          return;
+        }
+        const surface = resultSurfaceKind(screenRef.current.kind);
+        if (surface !== 'attempt-result' && surface !== 'attempt-detail') {
+          return;
+        }
+        await showAttemptResult(
+          updated,
+          undefined,
+          stayOnDetail && updated.originPlaceId && updated.destinationPlaceId
+            ? {
+                kind: 'attempt-detail',
+                pool: {
+                  originPlaceId: updated.originPlaceId,
+                  destinationPlaceId: updated.destinationPlaceId,
+                  transportationMode: updated.transportationMode,
+                },
+                attemptId: updated.id,
+                returnTo:
+                  screenRef.current.kind === 'attempt-detail' ? screenRef.current.returnTo : undefined,
+              }
+            : { kind: 'attempt-result' },
+        );
+        await refreshHome();
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : failureMessage);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshHome, showAttemptResult, workspace],
+  );
+
+  const onApplyStartCorrection = useCallback(
+    (attemptId: string, checkpointId: string) => {
+      void changeStartCorrection(
+        attemptId,
+        (service) => service.applyStartCorrection(attemptId, checkpointId),
+        'Could not change the competitive start.',
+      );
+    },
+    [changeStartCorrection],
+  );
+
+  const onRevertStartCorrection = useCallback(
+    (attemptId: string) => {
+      void changeStartCorrection(
+        attemptId,
+        (service) => service.revertStartCorrection(attemptId),
+        'Could not revert the competitive start.',
+      );
+    },
+    [changeStartCorrection],
+  );
+
   const retryPathAnalytics = useCallback(() => {
     if (!attemptResult || !journeyPoolForAttempt(attemptResult)) {
       setPathAnalyticsPending(false);
@@ -2219,6 +2302,8 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           onRetryPathAnalytics={retryPathAnalytics}
           segments={workspace.segments}
           deriveSegmentsIfMissing
+          onApplyStartCorrection={onApplyStartCorrection}
+          onRevertStartCorrection={onRevertStartCorrection}
           onDone={() => {
             void onAcknowledgeAttempt();
           }}
@@ -2279,6 +2364,8 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           doneLabel="BACK"
           segments={workspace.segments}
           initialSegmentKey={screen.kind === 'attempt-detail' ? (screen.segmentKey ?? null) : null}
+          onApplyStartCorrection={onApplyStartCorrection}
+          onRevertStartCorrection={onRevertStartCorrection}
           onDone={() => {
             void onBackFromHistoryDetail();
           }}

@@ -7,6 +7,7 @@ import {
   canRestoreIncompleteAttempt,
   incompleteAttemptLabel,
   isJourneyCompetitive,
+  isPartialAttempt,
   officialTimeMs,
   type Attempt,
 } from '../domain/attempt';
@@ -53,6 +54,7 @@ import { RouteMap, type RouteMapWaitMarkerTone } from '../map/RouteMap';
 import { DeferredMapSlot } from './DeferredMapSlot';
 import { AttemptSegmentsPanel } from './AttemptSegmentsPanel';
 import { PotentialRecordPanel } from './PotentialRecordPanel';
+import { StartCorrectionPanel } from './StartCorrectionPanel';
 import type { CompetitiveSegmentsService } from '../product/competitive-segments';
 import { segmentHighlightPath, type AttemptSegmentsView } from '../product/competitive-segments-view';
 import { GhostDeltaChart } from './GhostDeltaChart';
@@ -83,6 +85,9 @@ type AttemptResultScreenProps = {
   deriveSegmentsIfMissing?: boolean;
   /** Segment to highlight on the map when opened from a segment board entry. */
   initialSegmentKey?: string | null;
+  /** Post-run competitive start correction (#81); omitted for callers without the feature. */
+  onApplyStartCorrection?: (attemptId: string, checkpointId: string) => void;
+  onRevertStartCorrection?: (attemptId: string) => void;
 };
 
 function qualityLabel(quality: AttemptDebugSample['match']['quality']): string {
@@ -746,6 +751,8 @@ export function AttemptResultScreen({
   segments,
   deriveSegmentsIfMissing = false,
   initialSegmentKey = null,
+  onApplyStartCorrection,
+  onRevertStartCorrection,
 }: AttemptResultScreenProps) {
   const completed = attempt.lifecycle === 'completed';
   const canHide = onHideIncomplete != null && canHideIncompleteAttempt(attempt);
@@ -921,6 +928,17 @@ export function AttemptResultScreen({
         </View>
       ) : null}
 
+      {segments && onApplyStartCorrection && onRevertStartCorrection && completed ? (
+        <StartCorrectionPanel
+          key={`correction-${attempt.id}-${attempt.startCorrection?.crossingAtMs ?? 'none'}`}
+          service={segments}
+          attempt={attempt}
+          busy={busy}
+          onApply={onApplyStartCorrection}
+          onRevert={onRevertStartCorrection}
+        />
+      ) : null}
+
       {route || debug?.place.recordedPath.length || debugPending ? (
         <View style={styles.attemptMapPane} collapsable={false}>
           {route || debug?.place.recordedPath.length ? (
@@ -1009,13 +1027,14 @@ export function AttemptResultScreen({
         </View>
       ) : null}
 
-        {!competitive && attempt.kind === 'partial' && completed ? (
+        {!competitive && isPartialAttempt(attempt) && completed ? (
           <View>
-            <Text style={styles.kicker}>PARTIAL RUN</Text>
+            <Text style={styles.kicker}>{attempt.startCorrection ? 'CORRECTED START' : 'PARTIAL RUN'}</Text>
             <Text style={styles.title}>{title}</Text>
             <Text style={styles.subtitle}>
-              This run started at a checkpoint. It counts on segment boards only, never on the full-route board or
-              personal best.
+              {attempt.startCorrection
+                ? `Started from ${attempt.startCorrection.checkpointName} (corrected after the run). The walking prefix is excluded; it counts on segment boards from there on, never on the full-route board or personal best.`
+                : 'This run started at a checkpoint. It counts on segment boards only, never on the full-route board or personal best.'}
             </Text>
           </View>
         ) : !competitive ? (
@@ -1064,7 +1083,7 @@ export function AttemptResultScreen({
         ) : null}
         {segments ? (
           <AttemptSegmentsPanel
-            key={attempt.id}
+            key={`${attempt.id}-${attempt.startCorrection?.crossingAtMs ?? 'none'}`}
             service={segments}
             attempt={attempt}
             deriveIfMissing={deriveSegmentsIfMissing}
@@ -1073,8 +1092,12 @@ export function AttemptResultScreen({
             onLoaded={onSegmentsLoaded}
           />
         ) : null}
-        {segments && attempt.kind === 'partial' && completed ? (
-          <PotentialRecordPanel key={`potential-${attempt.id}`} service={segments} attempt={attempt} />
+        {segments && isPartialAttempt(attempt) && completed ? (
+          <PotentialRecordPanel
+            key={`potential-${attempt.id}-${attempt.startCorrection?.crossingAtMs ?? 'none'}`}
+            service={segments}
+            attempt={attempt}
+          />
         ) : null}
         {onChangeMode ? (
           <View>

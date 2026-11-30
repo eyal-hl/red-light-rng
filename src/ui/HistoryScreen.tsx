@@ -122,7 +122,7 @@ export function HistoryScreen({
           <View accessibilityLabel="Partial runs">
             <Text style={styles.sectionLabel}>PARTIAL RUNS</Text>
             <Text style={styles.mutedText}>
-              These started at a checkpoint. They are not part of the full-route ranking, personal best or statistics.
+              These started at a checkpoint (or were moved to one after the run). They are not part of the full-route ranking, personal best or statistics.
             </Text>
             {partialRows.map((row) => (
               <Pressable
@@ -137,6 +137,7 @@ export function HistoryScreen({
                   {row.label}
                   {row.startCheckpointName ? ` · from ${row.startCheckpointName}` : ''}
                   {row.officialTimeMs != null ? ` · ${formatElapsed(row.officialTimeMs)}` : ''}
+                  {row.corrected && row.recordedTimeMs != null ? ` · recorded ${formatElapsed(row.recordedTimeMs)}` : ''}
                 </Text>
               </Pressable>
             ))}

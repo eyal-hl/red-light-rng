@@ -370,8 +370,8 @@ describe('potential record UI wiring (#81)', () => {
   const service = read('src/product/competitive-segments.ts');
 
   it('is shown for completed partial runs next to the segments, loaded asynchronously and labeled hypothetical', () => {
-    assert.match(result, /segments && attempt\.kind === 'partial' && completed/);
-    assert.match(result, /<PotentialRecordPanel key=\{`potential-\$\{attempt\.id\}`\}/);
+    assert.match(result, /segments && isPartialAttempt\(attempt\) && completed/);
+    assert.match(result, /<PotentialRecordPanel\s+key=\{`potential-\$\{attempt\.id\}-/);
     assert.match(panel, /useEffect\(/);
     assert.match(panel, /loadPotentialRecord\(attempt\.id\)/);
     assert.match(panel, /HYPOTHETICAL/);

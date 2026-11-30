@@ -1,4 +1,4 @@
-import type { Attempt } from '../domain/attempt';
+import { attemptKind, competitiveElapsedMs, storedAttemptKind, type Attempt } from '../domain/attempt';
 import {
   competitiveCheckpointEditBlockReason,
   CompetitiveCheckpointValidationError,
@@ -26,7 +26,6 @@ import {
   selectPrefixReferences,
   type PotentialRecordResult,
 } from '../domain/potential-record';
-import { officialTimeMs } from '../domain/attempt';
 import type { TransportationMode } from '../domain/route';
 import type { StartOptionsJourney } from '../domain/start-options';
 import { journeyPoolKey } from '../domain/journey';
@@ -42,7 +41,16 @@ import {
   type SegmentBoardFilter,
   type SegmentBoardSort,
 } from '../domain/segment-leaderboard';
-import type { AttemptStore } from '../persistence/attempt-store';
+import {
+  buildStartCorrectionOptions,
+  START_CORRECTION_NOT_ELIGIBLE_REASON,
+  START_CORRECTION_UNAVAILABLE_MESSAGES,
+  startCorrectionEditBlockReason,
+  verifyStartCorrection,
+  type AttemptStartCorrection,
+  type StartCorrectionVerdict,
+} from '../domain/start-correction';
+import { StartCorrectionConflictError, type AttemptStore } from '../persistence/attempt-store';
 import type { CompetitiveCheckpointStore } from '../persistence/competitive-checkpoint-store';
 import type { LocationSampleStore } from '../persistence/location-sample-store';
 import type { PlaceStore } from '../persistence/place-store';
@@ -52,7 +60,11 @@ import type {
   RecalculationJobStore,
 } from '../persistence/recalculation-job-store';
 import { yieldToEventLoop, type IdleYield } from './idle-yield';
-import { buildAttemptSegmentsView, type AttemptSegmentsView } from './competitive-segments-view';
+import {
+  buildAttemptSegmentsView,
+  type AttemptSegmentsView,
+  type StartCorrectionPanelView,
+} from './competitive-segments-view';
 import {
   RECALCULATION_DEFAULT_CHUNK_SIZE,
   type RecalculationProgress,
@@ -111,6 +123,8 @@ export type SegmentPoolStatus = {
 export type SaveCheckpointsResult =
   | { ok: true; config: CompetitiveCheckpointConfig; changed: boolean }
   | { ok: false; reason: string; issues: CompetitiveCheckpointIssue[] };
+
+export type StartCorrectionResult = { ok: true; attempt: Attempt } | { ok: false; reason: string };
 
 export type PotentialRecordView =
   | { state: 'not_applicable' }
@@ -205,8 +219,9 @@ export class CompetitiveSegmentsService {
     const empty = (state: AttemptSegmentsView['state']): AttemptSegmentsView => ({
       state,
       message: null,
-      attemptKind: attempt?.kind === 'partial' ? 'partial' : 'full',
+      attemptKind: attempt != null && attemptKind(attempt) === 'partial' ? 'partial' : 'full',
       startCheckpointName: null,
+      correction: null,
       rows: [],
     });
     const pool = attempt ? poolOf(attempt) : null;
@@ -230,7 +245,10 @@ export class CompetitiveSegmentsService {
     const boards = eligible
       ? (await this.loadSegmentBoards(pool)).boards
       : [];
-    return buildAttemptSegmentsView({ attempt, config, results, boards, eligible });
+    const correctionVerdict = attempt.startCorrection
+      ? verifyStartCorrection(attempt.startCorrection, config, results)
+      : null;
+    return buildAttemptSegmentsView({ attempt, config, results, boards, eligible, correctionVerdict });
   }
 
   /**
@@ -239,24 +257,34 @@ export class CompetitiveSegmentsService {
    */
   async loadPotentialRecord(attemptId: string): Promise<PotentialRecordView> {
     const attempt = await this.deps.attempts.getAttempt(attemptId);
-    const suffixMs = attempt ? officialTimeMs(attempt) : null;
-    if (
-      !attempt ||
-      attempt.kind !== 'partial' ||
-      attempt.lifecycle !== 'completed' ||
-      attempt.validity !== 'valid' ||
-      suffixMs == null ||
-      attempt.startCheckpointId == null ||
-      attempt.checkpointConfigVersion == null
-    ) {
+    if (!attempt || attempt.lifecycle !== 'completed' || attempt.validity !== 'valid') {
+      return { state: 'not_applicable' };
+    }
+    const correction = attempt.startCorrection ?? null;
+    const isPartial = storedAttemptKind(attempt) === 'partial';
+    if (!correction && !isPartial) {
+      return { state: 'not_applicable' };
+    }
+    // A corrected run's suffix is measured from the corrected crossing; its walking prefix is never used.
+    const suffixMs = correction ? competitiveElapsedMs(attempt) : competitiveElapsedMs({ ...attempt, startCorrection: null });
+    const startCheckpointId = correction ? correction.checkpointId : (attempt.startCheckpointId ?? null);
+    if (suffixMs == null || startCheckpointId == null || (!correction && attempt.checkpointConfigVersion == null)) {
       return { state: 'not_applicable' };
     }
     const pool = poolOf(attempt);
     const config = pool ? await this.deps.checkpoints.getCurrentConfig(pool) : null;
-    if (!pool || !config || config.version !== attempt.checkpointConfigVersion) {
+    if (!pool || !config) {
       return { state: 'config_changed' };
     }
-    const checkpoint = config.checkpoints.find((item) => item.id === attempt.startCheckpointId);
+    if (correction) {
+      const verdict = verifyStartCorrection(correction, config, await this.deps.checkpoints.listSegmentResults(attempt.id));
+      if (verdict.state !== 'applied') {
+        return { state: 'config_changed' };
+      }
+    } else if (config.version !== attempt.checkpointConfigVersion) {
+      return { state: 'config_changed' };
+    }
+    const checkpoint = config.checkpoints.find((item) => item.id === startCheckpointId);
     if (!checkpoint) {
       return { state: 'config_changed' };
     }
@@ -266,7 +294,12 @@ export class CompetitiveSegmentsService {
       }),
       this.deps.checkpoints.listSegmentResultsForPool(pool, config.version),
     ]);
-    const references = selectPrefixReferences({ partial: attempt, configVersion: config.version, attempts, results });
+    const references = selectPrefixReferences({
+      partial: { id: attempt.id, startCheckpointId },
+      configVersion: config.version,
+      attempts,
+      results,
+    });
     return {
       state: 'ready',
       checkpointName: checkpoint.name,
@@ -280,12 +313,193 @@ export class CompetitiveSegmentsService {
 
   /** Name of the checkpoint a partial attempt started at, resolved against its own configuration version. */
   async resolveStartCheckpointName(attempt: Attempt): Promise<string | null> {
+    if (attempt.startCorrection) {
+      return attempt.startCorrection.checkpointName;
+    }
     const pool = poolOf(attempt);
     if (!pool || attempt.startCheckpointId == null || attempt.checkpointConfigVersion == null) {
       return null;
     }
     const config = await this.deps.checkpoints.getConfig(pool, attempt.checkpointConfigVersion);
     return config?.checkpoints.find((item) => item.id === attempt.startCheckpointId)?.name ?? null;
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Post-run competitive start correction (DEC-016 addendum)
+  // -------------------------------------------------------------------------------------------
+
+  async getAttempt(attemptId: string): Promise<Attempt | null> {
+    return this.deps.attempts.getAttempt(attemptId);
+  }
+
+  /** Why a correction can not be applied or reverted right now (armed/active run, or any recalculation job). */
+  async getStartCorrectionBlockReason(): Promise<string | null> {
+    const [open, job] = await Promise.all([this.deps.attempts.getOpenAttempt(), this.deps.jobs.getJob()]);
+    return startCorrectionEditBlockReason({
+      openAttempt: open != null,
+      recalculationJobExists: job != null && isBlockingRecalculationStatus(job.status),
+    });
+  }
+
+  private async deriveAgainstCurrent(attempt: Attempt, pool: CompetitiveCheckpointPool, config: CompetitiveCheckpointConfig) {
+    const [origin, destination, samples] = await Promise.all([
+      this.deps.places.getPlace(pool.originPlaceId),
+      this.deps.places.getPlace(pool.destinationPlaceId),
+      this.deps.sessions.listSamples(attempt.sessionId),
+    ]);
+    const derivation = deriveSegments({ attempt, samples, config, origin, destination });
+    return { derivation, origin, destination };
+  }
+
+  /**
+   * The "Change competitive start" section of one run: an offer (only checkpoints with valid recorded
+   * outbound crossing evidence), the applied/unavailable state with its revert, or nothing. Read-only.
+   * Hidden for DNF/invalid runs, real checkpoint starts and journeys without competitive checkpoints.
+   */
+  async loadStartCorrection(attemptId: string): Promise<StartCorrectionPanelView> {
+    const hidden: StartCorrectionPanelView = { state: 'hidden' };
+    const attempt = await this.deps.attempts.getAttempt(attemptId);
+    const pool = attempt ? poolOf(attempt) : null;
+    if (!attempt || !pool || storedAttemptKind(attempt) === 'partial') {
+      return hidden;
+    }
+    const [config, blockReason, origin, destination] = await Promise.all([
+      this.deps.checkpoints.getCurrentConfig(pool),
+      this.getStartCorrectionBlockReason(),
+      this.deps.places.getPlace(pool.originPlaceId),
+      this.deps.places.getPlace(pool.destinationPlaceId),
+    ]);
+    const originName = origin?.name ?? 'Start';
+    const correction = attempt.startCorrection ?? null;
+    if (correction) {
+      const verdict: StartCorrectionVerdict = verifyStartCorrection(
+        correction,
+        config,
+        await this.deps.checkpoints.listSegmentResults(attempt.id),
+      );
+      return {
+        state: verdict.state === 'applied' ? 'applied' : 'unavailable',
+        originName,
+        checkpointName: correction.checkpointName,
+        competitiveMs: competitiveElapsedMs(attempt),
+        recordedMs: competitiveElapsedMs({ ...attempt, startCorrection: null }),
+        message: verdict.state === 'unavailable' ? START_CORRECTION_UNAVAILABLE_MESSAGES[verdict.reason] : null,
+        blockReason,
+      };
+    }
+    if (!config || config.checkpoints.length === 0 || !isSegmentEligibleAttempt(attempt)) {
+      return hidden;
+    }
+    const { derivation } = await this.deriveAgainstCurrent(attempt, pool, config);
+    const options = buildStartCorrectionOptions({
+      attempt,
+      config,
+      derivation,
+      originName,
+      destinationName: destination?.name ?? 'Finish',
+    });
+    if (options.length === 0) {
+      return hidden;
+    }
+    return {
+      state: 'offer',
+      originName,
+      recordedMs: competitiveElapsedMs(attempt),
+      options,
+      blockReason,
+    };
+  }
+
+  /**
+   * Moves the run's competitive start to `checkpointId`. The start is the outbound crossing the
+   * segment derivation finds in the raw GPS right now (never a user-entered time), which must be one
+   * of the offered options. Blocked while a run is armed/active or any recalculation job exists.
+   * The current-version derived rows are stored first (idempotent derived data); the single
+   * correction record then flips the attempt's effective classification atomically.
+   */
+  async applyStartCorrection(attemptId: string, checkpointId: string): Promise<StartCorrectionResult> {
+    const lock = await this.getStartCorrectionBlockReason();
+    if (lock) {
+      return { ok: false, reason: lock };
+    }
+    const attempt = await this.deps.attempts.getAttempt(attemptId);
+    const pool = attempt ? poolOf(attempt) : null;
+    if (
+      !attempt ||
+      !pool ||
+      storedAttemptKind(attempt) === 'partial' ||
+      attempt.startCorrection != null ||
+      !isSegmentEligibleAttempt(attempt)
+    ) {
+      return { ok: false, reason: START_CORRECTION_NOT_ELIGIBLE_REASON };
+    }
+    const config = await this.deps.checkpoints.getCurrentConfig(pool);
+    if (!config || config.checkpoints.length === 0) {
+      return { ok: false, reason: START_CORRECTION_NOT_ELIGIBLE_REASON };
+    }
+    try {
+      const { derivation, origin, destination } = await this.deriveAgainstCurrent(attempt, pool, config);
+      const option = buildStartCorrectionOptions({
+        attempt,
+        config,
+        derivation,
+        originName: origin?.name ?? 'Start',
+        destinationName: destination?.name ?? 'Finish',
+      }).find((item) => item.checkpointId === checkpointId);
+      const checkpoint = config.checkpoints.find((item) => item.id === checkpointId);
+      if (!option || !checkpoint) {
+        return {
+          ok: false,
+          reason: 'This checkpoint has no valid recorded crossing for this run, so it can not be the start.',
+        };
+      }
+      const relock = await this.getStartCorrectionBlockReason();
+      if (relock) {
+        return { ok: false, reason: relock };
+      }
+      await this.deps.checkpoints.replaceSegmentResults([
+        {
+          attemptId: attempt.id,
+          configVersion: config.version,
+          results: segmentResultsFromDerivation(derivation, this.now()),
+        },
+      ]);
+      const correction: AttemptStartCorrection = {
+        attemptId: attempt.id,
+        checkpointId: checkpoint.id,
+        checkpointName: checkpoint.name,
+        checkpointLatitude: checkpoint.center.latitude,
+        checkpointLongitude: checkpoint.center.longitude,
+        checkpointRadiusMeters: checkpoint.radiusMeters,
+        configVersion: config.version,
+        derivationVersion: derivation.derivationVersion,
+        crossingAtMs: option.crossingAtMs,
+        createdAtMs: this.now(),
+      };
+      await this.deps.attempts.saveStartCorrection(correction);
+    } catch (error) {
+      if (error instanceof StartCorrectionConflictError) {
+        return { ok: false, reason: error.message };
+      }
+      throw error;
+    }
+    this.deps.onResultsChanged?.();
+    return { ok: true, attempt: (await this.deps.attempts.getAttempt(attemptId))! };
+  }
+
+  /** Reverts to the original full start. Never touches raw GPS, official times or segment rows. */
+  async revertStartCorrection(attemptId: string): Promise<StartCorrectionResult> {
+    const lock = await this.getStartCorrectionBlockReason();
+    if (lock) {
+      return { ok: false, reason: lock };
+    }
+    const attempt = await this.deps.attempts.getAttempt(attemptId);
+    if (!attempt || attempt.startCorrection == null) {
+      return { ok: false, reason: 'This run has no corrected start to revert.' };
+    }
+    await this.deps.attempts.clearStartCorrection(attemptId);
+    this.deps.onResultsChanged?.();
+    return { ok: true, attempt: (await this.deps.attempts.getAttempt(attemptId))! };
   }
 
   /**

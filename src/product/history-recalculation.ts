@@ -280,7 +280,9 @@ export class HistoryRecalculationService {
     const places = placesInput ?? (await this.deps.places.listPlaces());
     const known = new Set(places.map((place) => place.id));
     const only = onlyAttemptIds ? new Set(onlyAttemptIds) : null;
-    const attempts = (await this.deps.attempts.listAttempts())
+    // `recorded_full` keeps a start-corrected run in scope: its official window is re-timed like any
+    // full run and its correction (a separate record) is re-validated, never dropped or requalified.
+    const attempts = (await this.deps.attempts.listAttempts({ kind: 'recorded_full' }))
       .filter((attempt) => attempt.lifecycle === 'completed' && (!only || only.has(attempt.id)))
       .sort((a, b) => a.armedAtMs - b.armedAtMs || a.id.localeCompare(b.id));
     const candidateIds: string[] = [];
