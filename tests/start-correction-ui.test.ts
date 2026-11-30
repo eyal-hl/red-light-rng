@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { describe, it } from 'node:test';
+
+import type { StartCorrectionOption } from '../src/domain/start-correction';
+import {
+  partialRunRows,
+  sourceLabel,
+  startCorrectionConfirmMessage,
+  startCorrectionOptionSummary,
+  START_CORRECTION_ACTION_LABEL,
+  START_CORRECTION_REVERT_LABEL,
+} from '../src/product/competitive-segments-view';
+import { fullAttempt, T0 } from './helpers/segments';
+
+const read = (path: string) => readFileSync(path, 'utf8');
+const panel = read('src/ui/StartCorrectionPanel.tsx');
+const result = read('src/ui/AttemptResultScreen.tsx');
+const app = read('src/ui/AppRoot.tsx');
+const history = read('src/ui/HistoryScreen.tsx');
+
+const OPTION: StartCorrectionOption = {
+  checkpointId: 'b',
+  checkpointName: 'Junction',
+  checkpointIndex: 0,
+  crossingAtMs: T0,
+  suffixDurationMs: 95_000,
+  boards: [{ key: 'C:b>F', label: 'Junction → Home' }],
+  leavesBoards: [
+    { key: 'full-route', label: 'Work → Home (full route)' },
+    { key: 'S>C:b', label: 'Work → Junction' },
+  ],
+};
+const fmt = (ms: number) => `${Math.round(ms / 1000)}s`;
+
+describe('start correction view model (#81)', () => {
+  it('the confirmation explains the excluded prefix, the boards it leaves and joins, and that it is reversible', () => {
+    const message = startCorrectionConfirmMessage(OPTION, 'Work', fmt);
+    assert.match(message, /walking prefix is excluded/);
+    assert.match(message, /Work → Junction/);
+    assert.match(message, /no longer count on the full-route board/);
+    assert.match(message, /boards of segments before Junction/);
+    assert.match(message, /Junction → Home/);
+    assert.match(message, /95s/);
+    assert.match(message, /revert at any time/);
+    assert.match(startCorrectionOptionSummary(OPTION, fmt), /95s · counts on Junction → Home/);
+  });
+
+  it('labels the action and the corrected source clearly', () => {
+    assert.equal(START_CORRECTION_ACTION_LABEL, 'Change competitive start');
+    assert.equal(START_CORRECTION_REVERT_LABEL, 'Revert to original start');
+    assert.equal(sourceLabel('corrected'), 'CORRECTED START');
+    assert.equal(sourceLabel('full'), 'FULL RUN');
+  });
+
+  it('history rows show the corrected competitive time next to the preserved recorded time', () => {
+    const corrected = fullAttempt({
+      id: 'x',
+      startedAtMs: T0,
+      finishedAtMs: T0 + 100_000,
+      startCorrection: {
+        attemptId: 'x',
+        checkpointId: 'b',
+        checkpointName: 'Junction',
+        checkpointLatitude: 1,
+        checkpointLongitude: 1,
+        checkpointRadiusMeters: 20,
+        configVersion: 1,
+        derivationVersion: 1,
+        crossingAtMs: T0 + 40_000,
+        createdAtMs: T0,
+      },
+    });
+    const [row] = partialRunRows([corrected, fullAttempt({ id: 'plain' })], () => 'Junction');
+    assert.equal(partialRunRows([fullAttempt({ id: 'plain' })], () => null).length, 0, 'a normal run is never listed as partial');
+    assert.deepEqual(
+      [row!.attemptId, row!.label, row!.corrected, row!.officialTimeMs, row!.recordedTimeMs],
+      ['x', 'CORRECTED START', true, 60_000, 100_000],
+    );
+  });
+});
+
+describe('start correction UI wiring (#81)', () => {
+  it('the results screen shows the action only for completed runs and only when the feature is wired', () => {
+    assert.match(result, /<StartCorrectionPanel/);
+    assert.match(result, /segments && onApplyStartCorrection && onRevertStartCorrection && completed/);
+    assert.match(result, /key=\{`correction-\$\{attempt\.id\}-/);
+    assert.match(result, /onApplyStartCorrection\?: \(attemptId: string, checkpointId: string\) => void;/);
+  });
+
+  it('both the just-finished result and attempt details host the same handlers, so a missed action can be fixed later', () => {
+    const resultScreen = app.slice(app.indexOf("screen.kind === 'attempt-result' && attemptResult"));
+    const detailScreen = app.slice(app.indexOf("screen.kind === 'attempt-detail' && attemptResult"));
+    for (const block of [resultScreen.slice(0, resultScreen.indexOf("screen.kind === 'history'")), detailScreen.slice(0, detailScreen.indexOf("screen.kind === 'editor'"))]) {
+      assert.match(block, /onApplyStartCorrection=\{onApplyStartCorrection\}/);
+      assert.match(block, /onRevertStartCorrection=\{onRevertStartCorrection\}/);
+    }
+  });
+
+  it('the panel renders nothing unless a correction is possible or applied, and loads asynchronously', () => {
+    assert.match(panel, /\.loadStartCorrection\(attempt\.id\)/);
+    assert.match(panel, /useEffect\(/);
+    assert.match(panel, /failed \|\| !view \|\| view\.state === 'hidden'\) \{\s*return null;/);
+    assert.match(panel, /START_CORRECTION_ACTION_LABEL\.toUpperCase\(\)/);
+    assert.match(panel, /START_CORRECTION_REVERT_LABEL\.toUpperCase\(\)/);
+  });
+
+  it('applying asks for confirmation first, and the default path needs no extra step', () => {
+    assert.match(panel, /Alert\.alert\(\s*`Start from \$\{option\.checkpointName\}\?`/);
+    assert.match(panel, /startCorrectionConfirmMessage\(option, originName, formatElapsed\)/);
+    assert.match(panel, /onPress: \(\) => onApply\(attempt\.id, option\.checkpointId\)/);
+    assert.match(panel, /Alert\.alert\(START_CORRECTION_REVERT_LABEL, START_CORRECTION_REVERT_MESSAGE/);
+    // Options are only rendered after the visible action is pressed; nothing is applied on mount.
+    assert.match(panel, /open && !view\.blockReason/);
+    const effect = panel.slice(panel.indexOf('useEffect('), panel.indexOf('}, [service, attempt.id, correctionKey]'));
+    assert.doesNotMatch(effect, /onApply|onRevert/);
+  });
+
+  it('interlock reasons disable the controls and are shown', () => {
+    assert.match(panel, /busy \|\| view\.blockReason != null/);
+    assert.match(panel, /view\.blockReason \? <Text style=\{styles\.warningText\}>\{view\.blockReason\}<\/Text> : null/);
+  });
+
+  it('shows the unavailable evidence state with a revert, never a silent full classification', () => {
+    assert.match(panel, /Correction evidence unavailable\./);
+    assert.match(panel, /view\.state === 'unavailable'/);
+  });
+
+  it('the app reloads the result immediately through the service and keeps the screen it was on', () => {
+    const handler = app.slice(app.indexOf('const changeStartCorrection'), app.indexOf('const retryPathAnalytics'));
+    assert.match(handler, /service\.applyStartCorrection\(attemptId, checkpointId\)/);
+    assert.match(handler, /service\.revertStartCorrection\(attemptId\)/);
+    assert.match(handler, /await showAttemptResult\(/);
+    assert.match(handler, /kind: 'attempt-detail'/);
+    assert.match(handler, /await refreshHome\(\)/);
+    assert.match(handler, /setError\(result\.reason\)/);
+  });
+
+  it('no-checkpoint journeys are unchanged: the panel only mounts with a segments service and renders nothing for hidden', () => {
+    assert.match(result, /segments && onApplyStartCorrection/);
+    assert.match(panel, /view\.state === 'hidden'/);
+  });
+
+  it('history shows the recorded time of a corrected run', () => {
+    assert.match(history, /row\.corrected && row\.recordedTimeMs != null/);
+  });
+
+  it('keeps platform-specific code out of the correction domain', () => {
+    const domain = read('src/domain/start-correction.ts');
+    assert.doesNotMatch(domain, /expo-|react-native|android|ios/i);
+  });
+});
