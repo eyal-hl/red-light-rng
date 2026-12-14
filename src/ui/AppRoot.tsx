@@ -109,6 +109,9 @@ import { SettingsScreen } from './SettingsScreen';
 import { styles } from './styles';
 import { resolveAttemptDisplayRoute } from './attempt-display-route';
 import { handleSystemBack, type AppScreenKind } from './system-back';
+import { CheckpointsScreen } from './CheckpointsScreen';
+import { CheckpointStartPanel } from './CheckpointStartPanel';
+import type { PartialRunRow } from '../product/competitive-segments-view';
 
 function beginPathAnalyticsSignal(
   current: AbortController | null,
@@ -127,13 +130,14 @@ const LOCATING_ZONE: PlaceStartZoneStatus = {
 };
 
 type AppScreen =
-  | { kind: Exclude<AppScreenKind, 'review' | 'detail' | 'editor' | 'history' | 'attempt-detail' | 'journey' | 'place-editor'> }
+  | { kind: Exclude<AppScreenKind, 'review' | 'detail' | 'editor' | 'history' | 'attempt-detail' | 'journey' | 'place-editor' | 'checkpoints'> }
   | { kind: 'review'; sessionId: string }
   | { kind: 'journey'; pool: JourneyPoolId }
   | { kind: 'detail'; routeId: string }
   | { kind: 'editor'; routeId: string }
   | { kind: 'history'; pool: JourneyPoolId }
-  | { kind: 'attempt-detail'; pool: JourneyPoolId; attemptId: string; returnTo?: 'journey' }
+  | { kind: 'attempt-detail'; pool: JourneyPoolId; attemptId: string; returnTo?: 'journey'; segmentKey?: string }
+  | { kind: 'checkpoints'; pool: JourneyPoolId }
   | { kind: 'place-editor'; placeId: string | null };
 
 type AppRootProps = {
@@ -184,6 +188,9 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
     emptyDepartureGrouping(),
   );
   const [journeyHistory, setJourneyHistory] = useState<JourneyHistoryRow[]>([]);
+  const [journeyPartialRuns, setJourneyPartialRuns] = useState<PartialRunRow[]>([]);
+  // Bumped when checkpoints or segment results change, so the journey's segment boards reload.
+  const [segmentsRefreshKey, setSegmentsRefreshKey] = useState(0);
   const journeyRankedHistory = useMemo(() => journeyRankedHistoryRows(journeyHistory), [journeyHistory]);
   const [journeyPathVariants, setJourneyPathVariants] = useState<JourneyPathVariantSummary[]>([]);
   const [journeyHotspots, setJourneyHotspots] = useState<JourneyHotspotsState>({ status: 'idle' });
@@ -237,6 +244,7 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
     setJourneyStatistics(loaded.statistics);
     setJourneyGrouping(loaded.departureGrouping);
     setJourneyHistory(loaded.history);
+    setJourneyPartialRuns(loaded.partialRuns);
     setJourneyPathVariants(loaded.pathVariants);
   }, []);
 
@@ -350,7 +358,14 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
 
   const showAttempt = useCallback(
     async (attempt: Attempt, signal?: AbortSignal) => {
-      if (attempt.originPlaceId) {
+      if (attempt.kind === 'partial') {
+        // A checkpoint start shows the checkpoint, not the journey's origin place.
+        const name = await workspace.segments?.resolveStartCheckpointName(attempt);
+        if (signal?.aborted) {
+          return;
+        }
+        setOriginName(name ?? null);
+      } else if (attempt.originPlaceId) {
         const origin = await workspace.getPlace(attempt.originPlaceId);
         if (signal?.aborted) {
           return;
@@ -610,7 +625,9 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
         setStartZoneStatus(processed.startZoneStatus);
         setGpsReadiness(processed.gpsReadiness);
         setLiveMap(processed.liveMap);
-        if (processed.attempt.originPlaceId) {
+        if (processed.attempt.kind === 'partial') {
+          setOriginName((await workspace.segments?.resolveStartCheckpointName(processed.attempt)) ?? null);
+        } else if (processed.attempt.originPlaceId) {
           const origin = await workspace.getPlace(processed.attempt.originPlaceId);
           setOriginName(origin?.name ?? processed.startZoneStatus.placeName);
         } else {
@@ -785,6 +802,31 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
       setBusy(false);
     }
   }, [showAttempt, workspace]);
+
+  const onStartAtCheckpoint = useCallback(
+    async (pool: JourneyPoolId, startCheckpointId: string) => {
+      setBusy(true);
+      setError(null);
+      try {
+        const result = await workspace.startAttempt({ partial: { pool, startCheckpointId } });
+        if (!result.ok) {
+          setError(result.reason);
+          return;
+        }
+        await showAttempt(result.attempt);
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : 'Could not start.');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [showAttempt, workspace],
+  );
+
+  const getStartPosition = useCallback(async () => {
+    const fix = await workspace.getCurrentPosition();
+    return fix ? { latitude: fix.latitude, longitude: fix.longitude } : null;
+  }, [workspace]);
 
   const onCancelAttempt = useCallback(async () => {
     setBusy(true);
@@ -1071,6 +1113,89 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
     [attemptResult, showAttemptResult, workspace],
   );
 
+  /**
+   * Post-run competitive start correction (#81): applies or reverts through the service (which
+   * enforces the run/recalculation interlocks), then reloads the result immediately on the same
+   * surface so rank, PB and segment sections reflect the new classification at once.
+   */
+  const changeStartCorrection = useCallback(
+    async (
+      attemptId: string,
+      run: (service: NonNullable<typeof workspace.segments>) => Promise<{ ok: true; attempt: Attempt } | { ok: false; reason: string }>,
+      failureMessage: string,
+    ) => {
+      const service = workspace.segments;
+      if (!service) {
+        return;
+      }
+      const captured = captureResultWork(resultSessionRef.current);
+      const stayOnDetail = screenRef.current.kind === 'attempt-detail';
+      setBusy(true);
+      setError(null);
+      try {
+        const result = await run(service);
+        if (!result.ok) {
+          setError(result.reason);
+          return;
+        }
+        setSegmentsRefreshKey((value) => value + 1);
+        const updated = result.attempt;
+        if (!modeUpdateMayReopen(resultSessionRef.current, captured, attemptId)) {
+          return;
+        }
+        const surface = resultSurfaceKind(screenRef.current.kind);
+        if (surface !== 'attempt-result' && surface !== 'attempt-detail') {
+          return;
+        }
+        await showAttemptResult(
+          updated,
+          undefined,
+          stayOnDetail && updated.originPlaceId && updated.destinationPlaceId
+            ? {
+                kind: 'attempt-detail',
+                pool: {
+                  originPlaceId: updated.originPlaceId,
+                  destinationPlaceId: updated.destinationPlaceId,
+                  transportationMode: updated.transportationMode,
+                },
+                attemptId: updated.id,
+                returnTo:
+                  screenRef.current.kind === 'attempt-detail' ? screenRef.current.returnTo : undefined,
+              }
+            : { kind: 'attempt-result' },
+        );
+        await refreshHome();
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : failureMessage);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [refreshHome, showAttemptResult, workspace],
+  );
+
+  const onApplyStartCorrection = useCallback(
+    (attemptId: string, checkpointId: string) => {
+      void changeStartCorrection(
+        attemptId,
+        (service) => service.applyStartCorrection(attemptId, checkpointId),
+        'Could not change the competitive start.',
+      );
+    },
+    [changeStartCorrection],
+  );
+
+  const onRevertStartCorrection = useCallback(
+    (attemptId: string) => {
+      void changeStartCorrection(
+        attemptId,
+        (service) => service.revertStartCorrection(attemptId),
+        'Could not revert the competitive start.',
+      );
+    },
+    [changeStartCorrection],
+  );
+
   const retryPathAnalytics = useCallback(() => {
     if (!attemptResult || !journeyPoolForAttempt(attemptResult)) {
       setPathAnalyticsPending(false);
@@ -1344,6 +1469,56 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
     setScreen(next);
     void loadJourney(pool);
   }, [loadJourney, screen]);
+
+  const onOpenCheckpoints = useCallback(() => {
+    if (screen.kind !== 'journey' || !workspace.segments) {
+      return;
+    }
+    setError(null);
+    const next = { kind: 'checkpoints' as const, pool: screen.pool };
+    screenRef.current = next;
+    setScreen(next);
+  }, [screen, workspace]);
+
+  const leaveCheckpointsToJourney = useCallback(() => {
+    if (screen.kind !== 'checkpoints') {
+      return;
+    }
+    const pool = screen.pool;
+    const next = { kind: 'journey' as const, pool };
+    screenRef.current = next;
+    setScreen(next);
+    void loadJourney(pool);
+  }, [loadJourney, screen]);
+
+  const onOpenSegmentAttempt = useCallback(
+    async (attemptId: string, segmentKey: string) => {
+      if (screen.kind !== 'journey') {
+        return;
+      }
+      setBusy(true);
+      setError(null);
+      try {
+        const attempt = await workspace.getAttempt(attemptId);
+        if (!attempt) {
+          setError('This attempt is no longer available.');
+          return;
+        }
+        await showAttemptResult(attempt, undefined, {
+          kind: 'attempt-detail',
+          pool: screen.pool,
+          attemptId,
+          returnTo: 'journey',
+          segmentKey,
+        });
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : 'Could not open this attempt.');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [screen, showAttemptResult, workspace],
+  );
 
   const onOpenHotspotAttempt = useCallback(
     async (attemptId: string) => {
@@ -1758,10 +1933,12 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
         leaveAttemptDetailToHistory: () => {
           void onBackFromHistoryDetail();
         },
+        leaveCheckpointsToJourney,
       }),
     );
     return () => sub.remove();
   }, [
+    leaveCheckpointsToJourney,
     leaveDetailToJourney,
     leavePlaceEditor,
     leaveToHome,
@@ -1836,6 +2013,19 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           onStart={() => {
             void onStartAttempt();
           }}
+          startPanel={
+            workspace.segments ? (
+              <CheckpointStartPanel
+                segments={workspace.segments}
+                mode={activeMode}
+                getCurrentPosition={getStartPosition}
+                disabled={busy || !canStartAttempt}
+                onStartAtCheckpoint={(pool, checkpointId) => {
+                  void onStartAtCheckpoint(pool, checkpointId);
+                }}
+              />
+            ) : undefined
+          }
           onOpenJourney={(originPlaceId, destinationPlaceId, mode) => {
             void onOpenJourney(originPlaceId, destinationPlaceId, mode);
           }}
@@ -2034,10 +2224,32 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           onOpenHotspotAttempt={(attemptId) => {
             void onOpenHotspotAttempt(attemptId);
           }}
+          segments={workspace.segments}
+          segmentsRefreshKey={segmentsRefreshKey}
+          onOpenCheckpoints={workspace.segments ? onOpenCheckpoints : undefined}
+          onOpenSegmentAttempt={(attemptId, segmentKey) => {
+            void onOpenSegmentAttempt(attemptId, segmentKey);
+          }}
         />
         ) : (
           <JourneyLoadingShell onBack={leaveToHome} error={error} />
         )
+      ) : null}
+      {screen.kind === 'checkpoints' && workspace.segments && workspace.segmentRecalculation && originPlace && destinationPlace ? (
+        <CheckpointsScreen
+          pool={screen.pool}
+          origin={originPlace}
+          destination={destinationPlace}
+          places={places}
+          segments={workspace.segments}
+          recalculation={workspace.segmentRecalculation}
+          getCurrentPosition={async () => {
+            const fix = await workspace.getCurrentPosition();
+            return fix ? { latitude: fix.latitude, longitude: fix.longitude } : null;
+          }}
+          onBack={leaveCheckpointsToJourney}
+          onChanged={() => setSegmentsRefreshKey((key) => key + 1)}
+        />
       ) : null}
       {screen.kind === 'detail' && selectedRoute ? (
         <RouteDetailScreen
@@ -2090,6 +2302,10 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           busy={busy}
           error={error}
           onRetryPathAnalytics={retryPathAnalytics}
+          segments={workspace.segments}
+          deriveSegmentsIfMissing
+          onApplyStartCorrection={onApplyStartCorrection}
+          onRevertStartCorrection={onRevertStartCorrection}
           onDone={() => {
             void onAcknowledgeAttempt();
           }}
@@ -2116,6 +2332,7 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           grouping={journeyGrouping}
           rows={journeyHistory}
           rankedRows={journeyRankedHistory}
+          partialRows={journeyPartialRuns}
           mode={historyMode}
           groupFilter={historyGroupFilter}
           busy={busy}
@@ -2147,6 +2364,10 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           error={error}
           onRetryPathAnalytics={retryPathAnalytics}
           doneLabel="BACK"
+          segments={workspace.segments}
+          initialSegmentKey={screen.kind === 'attempt-detail' ? (screen.segmentKey ?? null) : null}
+          onApplyStartCorrection={onApplyStartCorrection}
+          onRevertStartCorrection={onRevertStartCorrection}
           onDone={() => {
             void onBackFromHistoryDetail();
           }}
