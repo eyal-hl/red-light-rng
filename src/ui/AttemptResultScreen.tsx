@@ -58,6 +58,9 @@ import { StartCorrectionPanel } from './StartCorrectionPanel';
 import type { CompetitiveSegmentsService } from '../product/competitive-segments';
 import { segmentHighlightPath, type AttemptSegmentsView } from '../product/competitive-segments-view';
 import { GhostDeltaChart } from './GhostDeltaChart';
+import { ShareCardPanel } from './ShareCardPanel';
+import { canShareAttempt, shareRoutePath } from '../product/share-card';
+import { competitiveStartedAtMs } from '../domain/attempt';
 import { styles } from './styles';
 
 type AttemptResultScreenProps = {
@@ -88,6 +91,9 @@ type AttemptResultScreenProps = {
   /** Post-run competitive start correction (#81); omitted for callers without the feature. */
   onApplyStartCorrection?: (attemptId: string, checkpointId: string) => void;
   onRevertStartCorrection?: (attemptId: string) => void;
+  /** Saved place names, to name the journey on a partial / corrected result's share card. */
+  originName?: string | null;
+  destinationName?: string | null;
 };
 
 function qualityLabel(quality: AttemptDebugSample['match']['quality']): string {
@@ -753,6 +759,8 @@ export function AttemptResultScreen({
   initialSegmentKey = null,
   onApplyStartCorrection,
   onRevertStartCorrection,
+  originName = null,
+  destinationName = null,
 }: AttemptResultScreenProps) {
   const completed = attempt.lifecycle === 'completed';
   const canHide = onHideIncomplete != null && canHideIncompleteAttempt(attempt);
@@ -797,6 +805,17 @@ export function AttemptResultScreen({
       ? [{ id: 'segment-highlight', name: highlightedRow.label, path: segmentHighlight, color: '#ffb300' }]
       : [];
   const [selectedSampleId, setSelectedSampleId] = useState<string | null>(null);
+  const [shareOpen, setShareOpen] = useState<string | null>(null);
+  const shareInput = { attempt, journey, segments: segmentView, originName, destinationName };
+  const shareable = completed && canShareAttempt(shareInput);
+  const shareRoute = shareOpen === attempt.id && shareable
+    ? shareRoutePath({
+        samples: debug?.place.samples.map((entry) => entry.sample) ?? [],
+        startMs: competitiveStartedAtMs(attempt),
+        endMs: attempt.finishedAtMs,
+        fallbackPath: route?.referencePath ?? [],
+      })
+    : [];
   const selectedWaitId = selection?.attemptId === attempt.id ? selection.markerId : null;
   const selectedComparisonId = selection?.attemptId === attempt.id ? selection.comparisonId : null;
   const activeGhostSelection = ghostSelection?.attemptId === attempt.id ? ghostSelection.point : null;
@@ -1192,7 +1211,26 @@ export function AttemptResultScreen({
           </View>
         ) : null}
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
+        {shareable && shareOpen === attempt.id ? (
+          <ShareCardPanel
+            key={`share-${attempt.id}`}
+            input={shareInput}
+            routePath={shareRoute}
+            onClose={() => setShareOpen(null)}
+          />
+        ) : null}
         <View style={styles.actions}>
+          {shareable && shareOpen !== attempt.id ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Share this result"
+              disabled={busy}
+              onPress={() => setShareOpen(attempt.id)}
+              style={[styles.button, styles.secondaryButton, busy ? styles.disabledButton : null]}
+            >
+              <Text style={styles.buttonText}>SHARE</Text>
+            </Pressable>
+          ) : null}
           {canHide ? (
             <Pressable
               accessibilityRole="button"

@@ -1952,6 +1952,8 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
   ]);
 
   const resultTitle = journeyFocus?.summary.title ?? originName ?? 'Attempt';
+  const placeNameById = (placeId: string | null) =>
+    placeId == null ? null : (places.find((place) => place.id === placeId)?.name ?? null);
   const journeyPoolForSnapshot =
     screen.kind === 'journey' || screen.kind === 'history' ? screen.pool : null;
   const journeySnapshot = journeyPoolForSnapshot
@@ -2302,6 +2304,8 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           busy={busy}
           error={error}
           onRetryPathAnalytics={retryPathAnalytics}
+          originName={placeNameById(attemptResult.originPlaceId)}
+          destinationName={placeNameById(attemptResult.destinationPlaceId)}
           segments={workspace.segments}
           deriveSegmentsIfMissing
           onApplyStartCorrection={onApplyStartCorrection}
@@ -2363,6 +2367,8 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           busy={busy}
           error={error}
           onRetryPathAnalytics={retryPathAnalytics}
+          originName={placeNameById(attemptResult.originPlaceId)}
+          destinationName={placeNameById(attemptResult.destinationPlaceId)}
           doneLabel="BACK"
           segments={workspace.segments}
           initialSegmentKey={screen.kind === 'attempt-detail' ? (screen.segmentKey ?? null) : null}
