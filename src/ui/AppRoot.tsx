@@ -2224,11 +2224,8 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           onDeletePermanently={(placeId) => {
             confirmPermanentPlaceDeletion(placeId);
           }}
-          recalculation={workspace.recalculation}
           radiiJustChanged={radiiJustChanged}
-          onRecalculationPublished={() => {
-            void refreshHome();
-          }}
+          onOpenRecalculation={leavePlacesToSettings}
         />
       ) : null}
       {screen.kind === 'place-editor' && placeDraft ? (
@@ -2273,6 +2270,12 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           error={error}
           notice={backupNotice}
           restorePreview={pendingRestore}
+          placeCount={places.filter((place) => place.status === 'active').length}
+          recalculation={workspace.recalculation}
+          radiiJustChanged={radiiJustChanged}
+          onRecalculationPublished={() => {
+            void refreshHome();
+          }}
           onOpenPlaces={onOpenPlaces}
           onChangeMode={changeActiveMode}
           onExportBackup={backupService ? confirmExportBackup : undefined}

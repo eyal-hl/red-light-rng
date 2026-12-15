@@ -532,3 +532,16 @@ Files: `src/ui/start-presentation.ts` (pure: `startReadiness`, `lastAttemptSumma
 5. The armed GPS badge is plain-language; the exact `GPS GOOD · ±N m` label is in GPS DETAILS and in the accessibility label.
 6. HIDE/RESTORE on incomplete cards are secondary buttons (red is reserved for failure); the confirmation dialogs are unchanged.
 7. Not verified: rendered layout (no emulator), START above the fold on small displays with large fonts, sticky-footer behaviour with the keyboard/edge-to-edge insets, background/lock behaviour of the ticker on a device. Physical Android/iOS QA is not claimed.
+
+## 14. Stage 5 status (settings regrouping and diagnostics entry) — implemented
+
+- Settings root is grouped as **Your world** (Places row with active-place count, Transportation mode chips) and **Data** (Recalculate history panel, Backup export/restore with the unchanged replace-confirmation preview card). Group model: `src/ui/settings-groups.ts` (tested: every pre-existing entry present, no tracking/advanced placeholders).
+- `PlacesScreen`, `PlaceEditorScreen`, `HistoryRecalculationPanel` and the backup/restore UI are restyled with `theme.ts` + `primitives.tsx`. Copy, validation, independent departure/arrival radii, archive/delete confirmations (AppRoot), job interlocks, progress, cancel, resume and retry are unchanged. Hardware back unchanged (editor -> Places -> Settings -> Start); `system-back.ts` untouched.
+- Checkpoint config stays on the journey dashboard (stage 3).
+
+### Stage 5 deviations and risks
+
+- **Tracking group omitted** and **App/Advanced omitted**: no GPS/timing settings, app-info screen or global diagnostics target exists in the baseline (risk #7). Per-attempt Diagnostics remains reachable from Analysis only; no global one was invented. Revisit only with a real feature.
+- **Recalculation panel moved from Places to Settings > Data** (single instance, matching wireframe 6.10). `radiiJustChanged` still nudges: Places shows a caution card ("Open recalculation in Settings", back-to-Settings navigation) and the panel in Settings shows the radii-changed copy. Risk: the running-job status is no longer visible on Places itself; place-edit interlocks are enforced by AppRoot/services as before.
+- Settings no longer has a separate PLACES section label; Places is a row. Not verified on device (layout, keyboard-safe editor with sticky footer, insets).
+

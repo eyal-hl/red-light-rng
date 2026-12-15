@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
 
 import { parseZoneRadiusInput } from '../domain/course-layout';
 import {
@@ -10,7 +10,20 @@ import {
 } from '../domain/place';
 import type { LatLng } from '../domain/geo';
 import { RouteMap } from '../map/RouteMap';
-import { styles } from './styles';
+import { DangerButton, PrimaryButton, Screen, ScreenHeader, SecondaryButton } from './primitives';
+import { colors, MIN_TOUCH_TARGET, radii, spacing, typography } from './theme';
+
+const mutedLine = { ...typography.caption, color: colors.textMuted } as const;
+const inputStyle = {
+  minHeight: MIN_TOUCH_TARGET,
+  borderRadius: radii.sm,
+  borderWidth: 1,
+  borderColor: colors.separator,
+  backgroundColor: colors.surface,
+  color: colors.text,
+  paddingHorizontal: 14,
+  fontSize: 16,
+} as const;
 
 export type PlaceEditorDraft = {
   id: string | null;
@@ -45,9 +58,9 @@ function RadiusField({
   onChange: (meters: number) => void;
 }) {
   return (
-    <View style={styles.radiusField}>
-      <Text style={styles.radiusLabel}>{label}</Text>
-      <View style={styles.radiusInputRow}>
+    <View style={{ gap: spacing.xs }}>
+      <Text style={{ ...typography.bodyStrong, color: colors.text }}>{label}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
         <TextInput
           accessibilityLabel={label}
           keyboardType="number-pad"
@@ -55,12 +68,12 @@ function RadiusField({
           value={Number.isFinite(value) ? String(value) : ''}
           onChangeText={(text) => onChange(parseZoneRadiusInput(text) || DEFAULT_PLACE_RADIUS_METERS)}
           placeholder={String(DEFAULT_PLACE_RADIUS_METERS)}
-          placeholderTextColor="#6b7076"
-          style={[styles.input, styles.radiusInput]}
+          placeholderTextColor={colors.textMuted}
+          style={[inputStyle, { flex: 1 }]}
         />
-        <Text style={styles.radiusUnit}>m</Text>
+        <Text style={{ ...typography.bodyStrong, color: colors.text }}>m</Text>
       </View>
-      <Text style={styles.mutedText}>{help}</Text>
+      <Text style={mutedLine}>{help}</Text>
     </View>
   );
 }
@@ -78,100 +91,67 @@ export function PlaceEditorScreen({
 }: PlaceEditorScreenProps) {
   const { startZone, finishZone } = placeEditorPreviewZones(draft);
 
+  const footer = (
+    <View style={{ gap: spacing.md }}>
+      <PrimaryButton label="SAVE PLACE" disabled={busy} onPress={onSave} />
+      <SecondaryButton label="CANCEL" disabled={busy} onPress={onCancel} />
+    </View>
+  );
+
   return (
-    <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Pressable accessibilityRole="button" onPress={onCancel}>
-          <Text style={styles.kicker}>← PLACES</Text>
-        </Pressable>
-        <Text style={styles.title}>{draft.id ? 'Edit place' : 'New place'}</Text>
-        <TextInput
-          accessibilityLabel="Place name"
-          value={draft.name}
-          onChangeText={(name) => onChangeDraft({ ...draft, name })}
-          placeholder="Home"
-          placeholderTextColor="#6b7076"
-          style={styles.input}
+    <Screen contentStyle={{ gap: spacing.md }} footer={footer} keyboardShouldPersistTaps="handled">
+      <ScreenHeader
+        title={draft.id ? 'Edit place' : 'New place'}
+        kicker="Places"
+        onBack={onCancel}
+        backLabel="Places"
+      />
+      <TextInput
+        accessibilityLabel="Place name"
+        value={draft.name}
+        onChangeText={(name) => onChangeDraft({ ...draft, name })}
+        placeholder="Home"
+        placeholderTextColor={colors.textMuted}
+        style={inputStyle}
+      />
+      <View style={{ height: 260 }}>
+        <RouteMap
+          path={[]}
+          startZone={startZone}
+          finishZone={finishZone}
+          onMapPress={(point) => onChangeDraft({ ...draft, center: point })}
+          cameraGesturesEnabled
         />
-        <View style={styles.mapSlot}>
-          <RouteMap
-            path={[]}
-            startZone={startZone}
-            finishZone={finishZone}
-            onMapPress={(point) => onChangeDraft({ ...draft, center: point })}
-            cameraGesturesEnabled
+      </View>
+      <Text style={mutedLine}>Tap the map to set the center, or use your current location.</Text>
+      <Text style={mutedLine}>{PLACE_RADIUS_PREVIEW_LEGEND}</Text>
+      <RadiusField
+        label="Departure radius"
+        help={PLACE_DEPARTURE_RADIUS_HELP}
+        value={draft.departureRadiusMeters}
+        onChange={(departureRadiusMeters) => onChangeDraft({ ...draft, departureRadiusMeters })}
+      />
+      <RadiusField
+        label="Arrival radius"
+        help={PLACE_ARRIVAL_RADIUS_HELP}
+        value={draft.arrivalRadiusMeters}
+        onChange={(arrivalRadiusMeters) => onChangeDraft({ ...draft, arrivalRadiusMeters })}
+      />
+      {error ? <Text style={{ ...typography.body, color: colors.danger }}>{error}</Text> : null}
+      <SecondaryButton label="USE CURRENT LOCATION" disabled={busy} onPress={onUseCurrentLocation} />
+      {draft.id ? (
+        <View style={{ gap: spacing.md }}>
+          {draft.status === 'active' ? (
+            <SecondaryButton label="ARCHIVE" disabled={busy} onPress={onArchive} />
+          ) : null}
+          <DangerButton
+            label="DELETE PERMANENTLY"
+            accessibilityLabel={`Delete ${draft.name || 'place'} permanently`}
+            disabled={busy}
+            onPress={onDeletePermanently}
           />
         </View>
-        <Text style={styles.mutedText}>Tap the map to set the center, or use your current location.</Text>
-        <Text style={styles.mutedText}>{PLACE_RADIUS_PREVIEW_LEGEND}</Text>
-        <RadiusField
-          label="Departure radius"
-          help={PLACE_DEPARTURE_RADIUS_HELP}
-          value={draft.departureRadiusMeters}
-          onChange={(departureRadiusMeters) => onChangeDraft({ ...draft, departureRadiusMeters })}
-        />
-        <RadiusField
-          label="Arrival radius"
-          help={PLACE_ARRIVAL_RADIUS_HELP}
-          value={draft.arrivalRadiusMeters}
-          onChange={(arrivalRadiusMeters) => onChangeDraft({ ...draft, arrivalRadiusMeters })}
-        />
-        {error ? <Text style={styles.errorText}>{error}</Text> : null}
-        <View style={styles.actions}>
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy}
-            onPress={onUseCurrentLocation}
-            style={[styles.button, styles.secondaryButton, busy ? styles.disabledButton : null]}
-          >
-            <Text style={styles.buttonText}>USE CURRENT LOCATION</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy}
-            onPress={onSave}
-            style={[styles.button, styles.primaryButton, busy ? styles.disabledButton : null]}
-          >
-            <Text style={styles.buttonText}>SAVE PLACE</Text>
-          </Pressable>
-          {draft.id ? (
-            <View>
-              {draft.status === 'active' ? (
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={busy}
-                  onPress={onArchive}
-                  style={[styles.button, styles.secondaryButton, busy ? styles.disabledButton : null]}
-                >
-                  <Text style={styles.buttonText}>ARCHIVE</Text>
-                </Pressable>
-              ) : null}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Delete ${draft.name || 'place'} permanently`}
-                disabled={busy}
-                onPress={onDeletePermanently}
-                style={[
-                  styles.button,
-                  styles.dangerButton,
-                  draft.status === 'active' ? styles.placeDeleteButton : null,
-                  busy ? styles.disabledButton : null,
-                ]}
-              >
-                <Text style={styles.buttonText}>DELETE PERMANENTLY</Text>
-              </Pressable>
-            </View>
-          ) : null}
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy}
-            onPress={onCancel}
-            style={[styles.button, styles.secondaryButton, busy ? styles.disabledButton : null]}
-          >
-            <Text style={styles.buttonText}>CANCEL</Text>
-          </Pressable>
-        </View>
-      </ScrollView>
-    </View>
+      ) : null}
+    </Screen>
   );
 }

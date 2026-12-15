@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { RECALCULATION_CONFIRM_WARNING } from '../domain/history-recalculation';
 import type {
@@ -7,7 +7,15 @@ import type {
   RecalculationPreview,
   RecalculationProgress,
 } from '../product/history-recalculation';
-import { styles } from './styles';
+import { Card, PrimaryButton, SecondaryButton } from './primitives';
+import { colors, spacing, typography } from './theme';
+
+const cardTitle = { ...typography.bodyStrong, color: colors.text } as const;
+const meta = { ...typography.caption, color: colors.textMuted } as const;
+const statusText = { ...typography.bodyStrong, color: colors.text } as const;
+const warning = { ...typography.caption, color: colors.caution } as const;
+const errorLine = { ...typography.caption, color: colors.danger } as const;
+const actionsStyle = { gap: spacing.md, marginTop: spacing.md } as const;
 
 const PAUSED_RETRY_MS = 3_000;
 
@@ -115,96 +123,59 @@ export function HistoryRecalculationPanel({ service, radiiJustChanged, onPublish
   };
 
   const active = progress && (progress.job.status === 'running' || progress.job.status === 'ready');
+  const confirmDisabled = preview ? preview.openAttempt || preview.candidateCount === 0 : true;
 
   return (
-    <View style={styles.card} accessibilityLabel="History recalculation">
-      <Text style={styles.cardTitle}>Recalculate history</Text>
-      <Text style={styles.cardMeta}>
+    <Card accessibilityLabel="History recalculation">
+      <Text style={cardTitle}>Recalculate history</Text>
+      <Text style={meta}>
         {radiiJustChanged
           ? 'You changed place radii. Past runs keep their old times until you recalculate them with the current radii (optional).'
           : 'Re-time past runs from their saved GPS using the current place radii. Manual only; nothing changes until you confirm.'}
       </Text>
 
       {preview ? (
-        <View>
-          <Text style={styles.warningText}>{RECALCULATION_CONFIRM_WARNING}</Text>
-          <Text style={styles.statusText}>
+        <View style={{ marginTop: spacing.sm }}>
+          <Text style={warning}>{RECALCULATION_CONFIRM_WARNING}</Text>
+          <Text style={statusText}>
             {preview.candidateCount} run{preview.candidateCount === 1 ? '' : 's'} can be recalculated.
           </Text>
-          <Text style={styles.mutedText}>
+          <Text style={meta}>
             {preview.preSkippedMissingPlace + preview.preSkippedNoTrace} completed run
             {preview.preSkippedMissingPlace + preview.preSkippedNoTrace === 1 ? '' : 's'} will be skipped up front (
             {preview.preSkippedMissingPlace} missing a place, {preview.preSkippedNoTrace} without a GPS trace).
           </Text>
           {preview.openAttempt ? (
-            <Text style={styles.errorText}>Finish or cancel the current run before recalculating history.</Text>
+            <Text style={errorLine}>Finish or cancel the current run before recalculating history.</Text>
           ) : null}
-          <View style={styles.actions}>
-            <Pressable
-              accessibilityRole="button"
-              disabled={preview.openAttempt || preview.candidateCount === 0}
+          <View style={actionsStyle}>
+            <PrimaryButton
+              label="CONFIRM RECALCULATION"
+              disabled={confirmDisabled}
               onPress={() => void confirm()}
-              style={[
-                styles.button,
-                styles.primaryButton,
-                preview.openAttempt || preview.candidateCount === 0 ? styles.disabledButton : null,
-              ]}
-            >
-              <Text style={styles.buttonText}>CONFIRM RECALCULATION</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setPreview(null)}
-              style={[styles.button, styles.secondaryButton]}
-            >
-              <Text style={styles.buttonText}>NOT NOW</Text>
-            </Pressable>
+            />
+            <SecondaryButton label="NOT NOW" onPress={() => setPreview(null)} />
           </View>
         </View>
       ) : null}
 
       {progress ? <ProgressSummary progress={progress} /> : null}
-      {notice ? <Text style={styles.warningText}>{notice}</Text> : null}
+      {notice ? <Text style={warning}>{notice}</Text> : null}
 
-      <View style={styles.actions}>
+      <View style={actionsStyle}>
         {!preview && !active ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => void openConfirmation()}
-            style={[styles.button, styles.primaryButton]}
-          >
-            <Text style={styles.buttonText}>RECALCULATE HISTORY</Text>
-          </Pressable>
+          <PrimaryButton label="RECALCULATE HISTORY" onPress={() => void openConfirmation()} />
         ) : null}
-        {active && !working ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => void run()}
-            style={[styles.button, styles.primaryButton]}
-          >
-            <Text style={styles.buttonText}>RESUME</Text>
-          </Pressable>
-        ) : null}
-        {active ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => void cancel()}
-            style={[styles.button, styles.secondaryButton]}
-          >
-            <Text style={styles.buttonText}>CANCEL RECALCULATION</Text>
-          </Pressable>
-        ) : null}
+        {active && !working ? <PrimaryButton label="RESUME" onPress={() => void run()} /> : null}
+        {active ? <SecondaryButton label="CANCEL RECALCULATION" onPress={() => void cancel()} /> : null}
         {progress?.canRetryFailed && !working ? (
-          <Pressable
-            accessibilityRole="button"
+          <SecondaryButton
+            label={`RETRY FAILED (${progress.counts.errors})`}
             onPress={() => void retryFailed()}
-            style={[styles.button, styles.secondaryButton]}
-          >
-            <Text style={styles.buttonText}>RETRY FAILED ({progress.counts.errors})</Text>
-          </Pressable>
+          />
         ) : null}
       </View>
-    </View>
+    </Card>
   );
 }
 
@@ -222,19 +193,19 @@ function ProgressSummary({ progress }: { progress: RecalculationProgress }) {
             : 'Cancelled. No run was changed.';
   return (
     <View accessibilityLabel="Recalculation progress">
-      <Text style={styles.statusText}>{label}</Text>
-      {job.message ? <Text style={styles.warningText}>{job.message}</Text> : null}
+      <Text style={statusText}>{label}</Text>
+      {job.message ? <Text style={warning}>{job.message}</Text> : null}
       {job.status !== 'cancelled' ? (
         <>
-          <Text style={styles.mutedText}>
+          <Text style={meta}>
             Processed {counts.processed} of {counts.candidates}
           </Text>
-          <Text style={styles.mutedText}>
+          <Text style={meta}>
             Updated {counts.updated} · Unchanged {counts.unchanged} · Skipped {progress.skippedTotal} · Errors{' '}
             {counts.errors}
           </Text>
           {job.status === 'published' ? (
-            <Text style={styles.mutedText}>
+            <Text style={meta}>
               Skipped runs kept their original times: {counts.skippedEndpointChanged} endpoint/geometry changed,{' '}
               {counts.skippedInsufficientGps} insufficient GPS, {progress.preSkipped} missing a place or GPS trace
               before starting. Updated runs now use the current radii.
