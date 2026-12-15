@@ -324,6 +324,21 @@ export class CompetitiveSegmentsService {
     return config?.checkpoints.find((item) => item.id === attempt.startCheckpointId)?.name ?? null;
   }
 
+  /**
+   * Cheap read-only verification of one corrected attempt's overlay (config + that attempt's stored
+   * rows; no boards). Used by the Start tab's last-result card so it never claims a corrected time
+   * whose evidence is unavailable. Null when the attempt has no correction.
+   */
+  async verifyAttemptStartCorrection(attempt: Attempt): Promise<StartCorrectionVerdict | null> {
+    if (!attempt.startCorrection) {
+      return null;
+    }
+    const pool = poolOf(attempt);
+    const config = pool ? await this.deps.checkpoints.getCurrentConfig(pool) : null;
+    const results = await this.deps.checkpoints.listSegmentResults(attempt.id);
+    return verifyStartCorrection(attempt.startCorrection, config, results);
+  }
+
   // -------------------------------------------------------------------------------------------
   // Post-run competitive start correction (DEC-016 addendum)
   // -------------------------------------------------------------------------------------------

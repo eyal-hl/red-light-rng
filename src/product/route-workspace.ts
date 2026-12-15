@@ -26,7 +26,8 @@ import {
 } from '../domain/path-variant-discovery';
 import { deriveRouteGeometry, type RouteDerivation } from '../domain/route-derivation';
 import type { TrackingState } from '../domain/tracking-state';
-import { isJourneyCompetitive, isOpenAttempt, type Attempt } from '../domain/attempt';
+import { attemptKind, isJourneyCompetitive, isOpenAttempt, type Attempt } from '../domain/attempt';
+import { selectLatestResultAttempt, type LatestResultSource } from './latest-result';
 import {
   computeDelayHotspots,
   deriveHotspotAttemptInput,
@@ -333,6 +334,40 @@ export class RouteWorkspace {
       this.homeCache.set(key, snapshot);
       return { value: snapshot, cacheHit: false };
     });
+  }
+
+  /**
+   * The most recent completed full OR partial/corrected result for the Start tab's "Last attempt"
+   * card. Read-only, called off the START path after Home has rendered; it never ranks, writes or
+   * modifies anything. A failed correction verification reports `unavailable`, never `applied`.
+   */
+  async loadLatestResult(): Promise<LatestResultSource | null> {
+    const attempt = selectLatestResultAttempt(await this.attempts.listAttempts({ kind: 'all' }));
+    if (!attempt) {
+      return null;
+    }
+    const [origin, destination] = await Promise.all([
+      this.places.getPlace(attempt.originPlaceId!),
+      this.places.getPlace(attempt.destinationPlaceId!),
+    ]);
+    let checkpointName: string | null = null;
+    let correction: LatestResultSource['correction'] = null;
+    if (attemptKind(attempt) === 'partial' && this.segments) {
+      checkpointName = await this.segments.resolveStartCheckpointName(attempt).catch(() => null);
+      if (attempt.startCorrection) {
+        const verdict = await this.segments.verifyAttemptStartCorrection(attempt).catch(() => null);
+        correction = verdict?.state === 'applied' ? 'applied' : 'unavailable';
+      }
+    } else if (attempt.startCorrection) {
+      correction = 'unavailable';
+    }
+    return {
+      attempt,
+      originName: origin?.name ?? null,
+      destinationName: destination?.name ?? null,
+      checkpointName,
+      correction,
+    };
   }
 
   async startRouteRecording(): Promise<void> {

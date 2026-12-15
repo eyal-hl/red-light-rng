@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import type { CompetitiveCheckpointPool } from '../domain/competitive-checkpoint';
 import type { LatLng } from '../domain/geo';
@@ -35,13 +35,16 @@ type Props = {
  * the active mode has checkpoints, so the plain START flow is exactly the default. "Full route" is
  * that same START (origin detected automatically); "Start at <checkpoint>" arms a partial run.
  * A location-aware suggestion is preselected but can always be overridden. Checkpoints are never
- * finish places; the run finishes at the journey's destination.
+ * finish places; the run finishes at the journey's destination. Collapsed by default to one compact
+ * 48dp+ row under START; the chooser, map and board preview mount only after a deliberate tap.
  */
 export function CheckpointStartPanel({ segments, mode, getCurrentPosition, disabled, onStartAtCheckpoint }: Props) {
   const [journeys, setJourneys] = useState<StartOptionsJourney[] | null>(null);
   const [position, setPosition] = useState<LatLng | null>(null);
   const [journeyKey, setJourneyKey] = useState<string | null>(null);
   const [override, setOverride] = useState<{ journey: string; selection: StartSelection } | null>(null);
+  // Collapsed by default: ordinary START stays one tap and the map/controls never push it down.
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -93,9 +96,46 @@ export function CheckpointStartPanel({ segments, mode, getCurrentPosition, disab
     })),
   ];
 
+  const selectedName = selection.kind === 'checkpoint' ? selectedCheckpoint?.name ?? null : null;
+  const summary =
+    suggestion.kind === 'checkpoint' && position != null
+      ? `Suggested: ${activeJourney.checkpoints.find((item) => item.id === suggestion.checkpointId)?.name ?? 'checkpoint'}`
+      : `Optional · ${activeJourney.originName} → ${activeJourney.destinationName}`;
+
+  if (!expanded) {
+    return (
+      <Card
+        onPress={() => setExpanded(true)}
+        accessibilityLabel={`Start at checkpoint, optional. ${summary}. Expands the checkpoint start options`}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 32 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ ...typography.bodyStrong, color: colors.text }}>Start at checkpoint</Text>
+            <Text numberOfLines={2} style={{ ...typography.caption, color: colors.textMuted }}>
+              {selectedName ? `Selected: ${selectedName}` : summary}
+            </Text>
+          </View>
+          <Text style={{ ...typography.caption, color: colors.textMuted }}>▾ Options</Text>
+        </View>
+      </Card>
+    );
+  }
+
   return (
     <Card accessibilityLabel="Checkpoint starts">
-      <SectionHeader title="Competitive start" />
+      <SectionHeader
+        title="Competitive start"
+        trailing={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Collapse checkpoint start options"
+            onPress={() => setExpanded(false)}
+            style={{ minHeight: 48, minWidth: 48, justifyContent: 'center', alignItems: 'flex-end' }}
+          >
+            <Text style={{ ...typography.caption, color: colors.textMuted }}>▴ Hide</Text>
+          </Pressable>
+        }
+      />
       <Text style={{ ...typography.caption, color: colors.textMuted, marginBottom: spacing.sm }}>
         Optional. Full route is the normal START above.
       </Text>

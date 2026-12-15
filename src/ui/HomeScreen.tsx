@@ -3,6 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import type { Attempt } from '../domain/attempt';
 import { incompleteAttemptLabel } from '../domain/attempt';
+import type { LatestResultLoad } from '../product/latest-result';
 import type { JourneyPoolSummary } from '../domain/journey-analysis';
 import type { Place } from '../domain/place';
 import {
@@ -22,12 +23,14 @@ import {
   SectionHeader,
   StatusBadge,
 } from './primitives';
-import { lastAttemptSummary, startReadiness } from './start-presentation';
+import { lastResultCard, startReadiness } from './start-presentation';
 import { colors, spacing, typography } from './theme';
 
 type HomeScreenProps = {
   places: Place[];
   journeys: JourneyPoolSummary[];
+  /** Async latest completed result (full or partial); never gates START. */
+  latestResult: LatestResultLoad;
   incompleteAttempts: Attempt[];
   hiddenIncompleteAttempts: Attempt[];
   activeTransportationMode: TransportationMode;
@@ -50,13 +53,14 @@ type HomeScreenProps = {
 };
 
 /**
- * Start tab root. One START path (ordinary automatic flow); the optional checkpoint start card and
- * the last-attempt summary come after it. The path-variant recording action lives on the Journeys tab (it is a
+ * Start tab root. One START path (ordinary automatic flow); the compact, collapsed optional
+ * checkpoint-start entry sits directly under it, then the last-result summary. The path-variant recording action lives on the Journeys tab (it is a
  * route-variant action, not part of a daily run) and was removed from here as a duplicate.
  */
 export function HomeScreen({
   places,
   journeys,
+  latestResult,
   incompleteAttempts,
   hiddenIncompleteAttempts,
   activeTransportationMode,
@@ -80,7 +84,7 @@ export function HomeScreen({
   const activePlaceCount = places.filter((place) => place.status === 'active').length;
   const [showingHidden, setShowingHidden] = useState(false);
   const readiness = startReadiness({ activePlaceCount, canStartAttempt, pendingRecording });
-  const last = lastAttemptSummary(journeys);
+  const last = lastResultCard(latestResult, journeys);
 
   return (
     <Screen tabBarBelow contentStyle={{ gap: spacing.lg }}>
@@ -134,22 +138,27 @@ export function HomeScreen({
 
       {error ? <Text style={{ ...typography.body, color: colors.danger }}>{error}</Text> : null}
 
+      {startPanel}
+
       {last ? (
         <Card
           onPress={() => onOpenLastAttempt(last.attemptId)}
           disabled={busy}
           accessibilityLabel={[
-            'Last attempt',
+            last.heading,
+            last.kindLabel,
             last.title,
+            last.timeCaption,
             last.timeLabel,
             last.comparisonLabel,
+            last.note,
             last.stampLabel,
             'Opens details',
           ]
             .filter(Boolean)
             .join(', ')}
         >
-          <SectionHeader title="Last attempt" trailing={<Text style={{ color: colors.textMuted }}>›</Text>} />
+          <SectionHeader title={last.heading} trailing={<Text style={{ color: colors.textMuted }}>›</Text>} />
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
             <View style={{ flex: 1 }}>
               <Text numberOfLines={2} style={{ ...typography.bodyStrong, color: colors.text }}>
@@ -159,11 +168,22 @@ export function HomeScreen({
                 {last.modeIcon} {last.modeLabel}
                 {last.stampLabel ? ` · ${last.stampLabel}` : ''}
               </Text>
+              {last.kindLabel ? (
+                <Text style={{ ...typography.label, color: colors.caution }}>
+                  ! {last.kindLabel.toUpperCase()}
+                </Text>
+              ) : null}
+              {last.note ? (
+                <Text style={{ ...typography.caption, color: colors.caution }}>{last.note}</Text>
+              ) : null}
             </View>
             <View style={{ alignItems: 'flex-end' }}>
               <Text style={{ ...typography.display, color: colors.text, fontVariant: ['tabular-nums'] }}>
                 {last.timeLabel}
               </Text>
+              {last.timeCaption ? (
+                <Text style={{ ...typography.caption, color: colors.textMuted }}>{last.timeCaption}</Text>
+              ) : null}
               {last.comparisonLabel ? (
                 <Text
                   style={{
@@ -179,8 +199,6 @@ export function HomeScreen({
           </View>
         </Card>
       ) : null}
-
-      {startPanel}
 
       {incompleteAttempts.length > 0 ? (
         <View>

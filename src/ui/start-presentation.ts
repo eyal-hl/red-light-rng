@@ -1,6 +1,8 @@
+import { attemptKind, competitiveElapsedMs, officialTimeMs } from '../domain/attempt';
 import { formatAttemptStamp, formatElapsed, formatSignedDelta } from '../domain/duration';
 import type { JourneyPoolSummary } from '../domain/journey-analysis';
 import { transportationModeIcon, transportationModeLabel } from '../domain/route';
+import type { LatestResultLoad } from '../product/latest-result';
 import type { StatusTone } from './theme';
 
 /**
@@ -60,7 +62,19 @@ export type LastAttemptSummary = {
   /** `First run`, `Personal best`, a `+m:ss vs PB` delta, or null when nothing truthful is known. */
   comparisonLabel: string | null;
   isPb: boolean;
+  /** Card heading: `Last attempt`, or `Last full-route result` when partials could not be checked. */
+  heading: string;
+  /** `Partial` / `Corrected start` for non-full-route results, else null. */
+  kindLabel: string | null;
+  /** Caveat shown under the time, e.g. unavailable correction evidence; null otherwise. */
+  note: string | null;
+  /** Caption of the time when it is not the competitive result (`Recorded time`). */
+  timeCaption: string | null;
 };
+
+export const LAST_ATTEMPT_HEADING = 'Last attempt';
+export const LAST_FULL_ROUTE_HEADING = 'Last full-route result';
+export const CORRECTION_UNAVAILABLE_NOTE = 'Correction evidence unavailable';
 
 /**
  * The most recent ranked full-route result across the already-loaded journey pools. Pool
@@ -98,5 +112,87 @@ export function lastAttemptSummary(journeys: readonly JourneyPoolSummary[]): Las
     stampLabel: latest.lastFinishedAtMs == null ? null : formatAttemptStamp(latest.lastFinishedAtMs),
     comparisonLabel,
     isPb,
+    heading: LAST_FULL_ROUTE_HEADING,
+    kindLabel: null,
+    note: null,
+    timeCaption: null,
+  };
+}
+
+/**
+ * The Start tab "Last attempt" card from the async latest-result load.
+ *
+ * - `loading`: no card (never flash an older full-route result while a newer partial is loading).
+ * - `empty`: no card.
+ * - `error`: falls back to the ranked full-route summary under the explicit heading
+ *   "Last full-route result", so a card never claims to be the last attempt when it might not be.
+ * - `ready`: the latest completed result. A full run uses its pool's PB comparison; a
+ *   partial/corrected run shows the effective segment duration and route (`Checkpoint → Home`),
+ *   never a full-route PB or rank. Unavailable correction evidence shows the recorded time with an
+ *   explicit caveat and no comparison.
+ */
+export function lastResultCard(
+  load: LatestResultLoad,
+  journeys: readonly JourneyPoolSummary[],
+): LastAttemptSummary | null {
+  if (load.status === 'loading' || load.status === 'empty') {
+    return null;
+  }
+  if (load.status === 'error') {
+    return lastAttemptSummary(journeys);
+  }
+  const { attempt, originName, destinationName, checkpointName, correction } = load.source;
+  const stampMs = attempt.finishedAtMs;
+  const base = {
+    attemptId: attempt.id,
+    modeLabel: transportationModeLabel(attempt.transportationMode),
+    modeIcon: transportationModeIcon(attempt.transportationMode),
+    stampLabel: stampMs == null ? null : formatAttemptStamp(stampMs),
+    heading: LAST_ATTEMPT_HEADING,
+  };
+  const destination = destinationName ?? 'Destination';
+  if (attemptKind(attempt) === 'full') {
+    const pool = journeys.find((journey) => journey.lastAttemptId === attempt.id);
+    const summary = pool ? lastAttemptSummary([pool]) : null;
+    if (summary) {
+      return { ...summary, ...base, stampLabel: summary.stampLabel ?? base.stampLabel };
+    }
+    const elapsed = officialTimeMs(attempt);
+    return {
+      ...base,
+      title: `${originName ?? 'Origin'} → ${destination}`,
+      timeLabel: elapsed == null ? '—' : formatElapsed(elapsed),
+      comparisonLabel: null,
+      isPb: false,
+      kindLabel: null,
+      note: null,
+      timeCaption: null,
+    };
+  }
+  const corrected = attempt.startCorrection != null;
+  const checkpoint = checkpointName ?? 'Checkpoint';
+  if (corrected && correction !== 'applied') {
+    const recorded = officialTimeMs(attempt);
+    return {
+      ...base,
+      title: `${originName ?? 'Origin'} → ${destination}`,
+      timeLabel: recorded == null ? '—' : formatElapsed(recorded),
+      comparisonLabel: null,
+      isPb: false,
+      kindLabel: 'Corrected start',
+      note: CORRECTION_UNAVAILABLE_NOTE,
+      timeCaption: 'Recorded time',
+    };
+  }
+  const effective = competitiveElapsedMs(attempt);
+  return {
+    ...base,
+    title: `${checkpoint} → ${destination}`,
+    timeLabel: effective == null ? '—' : formatElapsed(effective),
+    comparisonLabel: null,
+    isPb: false,
+    kindLabel: corrected ? 'Corrected start' : 'Partial',
+    note: null,
+    timeCaption: null,
   };
 }
