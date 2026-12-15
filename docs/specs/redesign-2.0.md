@@ -506,3 +506,29 @@ Files: `src/ui/journey-view.ts` (pure selectors, `tests/journey-view.test.ts`), 
 4. The segment-board request effect previously re-ran on every parent render (new `pool` object each render); the pool is now memoised by ids, which is a behaviour-neutral fix needed because the state moved into the parent.
 5. Source-grep tests were retargeted, keeping intent: `tests/competitive-segments-ui.test.ts` (selection default, no-checkpoints renders nothing, ranked/provenance/open-original-attempt now in `journey-view`/`JourneyDetailScreen`), `tests/journey-path-variant-map.test.ts` (title/PB markers), `tests/journey-statistics.test.ts` (Route variants heading).
 6. Not verified: any rendered layout (no emulator/screenshot tooling), long-name wrapping and large-font behaviour of the new cards and chip rows, map interactions on device, and that the chip row wraps acceptably with many segments. Physical Android/iOS QA is not claimed.
+
+---
+
+## 13. Stage 4 status (Start / armed / active / recording) — implemented
+
+Files: `src/ui/start-presentation.ts` (pure: `startReadiness`, `lastAttemptSummary`), `src/ui/elapsed.ts` (pure: `activeElapsedMs`, `isForegroundAppState`, `createForegroundTicker`), `src/ui/use-foreground-now.ts` (thin hook over AppState), `HomeScreen.tsx`, `CheckpointStartPanel.tsx`, `AttemptScreen.tsx`, `RecordingScreen.tsx`, `AppRoot.tsx` (props and two callbacks only), `tests/elapsed-and-start.test.ts`; `tests/navigation-shell.test.ts` and `tests/competitive-segments-ui.test.ts` were retargeted (see deviations 1 and 2).
+
+- **Start.** Header `RED LIGHT RNG` / `Ready to go?`, readiness badge (glyph + text), Transportation mode card (current mode plus inline chips using the same `setActiveTransportationMode` persistence as Settings; the old mode line that opened Settings is gone), the single large green START (`PrimaryButton size="large"`), compact last-attempt card (opens the existing result via `showAttemptResult`), then the optional Competitive start card (`CheckpointStartPanel`, still renders nothing without checkpoints, keeps proximity suggestion, manual override, map and board preview; START AT is a secondary button), then pending recording / INCOMPLETE / hidden / failed-reconciliation cards and the error line.
+- **Readiness is not live GPS.** Start has no pre-START location watcher (a second tracking session is out of scope and an existing test forbids it), so the badge reports whether START can run: ready, no saved place, unsaved recording / other session open. No claim of "GPS ready" is made on Start; GPS state appears once armed.
+- **Last attempt.** From `JourneyPoolSummary` already in the home snapshot: most recent `lastFinishedAtMs` pool, its time, `First run` / `Personal best` / `+m:ss vs PB` (that pool's own PB). Rank is omitted (not cheap, risk 6). Hidden when there is no ranked result.
+- **RECORD PATH VARIANT** was removed from Start (duplicate). It remains on the Journeys tab and on the journey dashboard (Route variants).
+- **Armed.** Badge `Waiting for departure`, plain GPS badge (`Waiting for GPS` / `GPS signal weak` / `GPS good`) and start-zone badge, interactive map (unchanged `AttemptLiveMap`), copy unchanged. The accuracy figure and distance moved to a collapsed `GPS DETAILS` row. END & INSPECT / Cancel are a sticky footer outside the map.
+- **Active.** Badge `Run active`, `origin → ?`, `Started automatically at`, a hero `Elapsed` StatValue (`now - startedAtMs`, only while `lifecycle === 'active'`; labelled as a running clock, "official time is set when the run finishes"), passive map unchanged (`liveMapInteractivity('active')`, unmounted when not foreground via existing `resolveLiveMapDisplay`).
+- **Ticker.** `ElapsedDisplay` owns `useForegroundNow()` (`createForegroundTicker`): interval only while `AppState` is `active`, cleared on background/inactive, immediate corrective tick on resume. Only that node re-renders. The AppRoot 1 s `processActiveAttemptWithStartZoneStatus` poll is untouched and a source test asserts it contains no AppState/ticker reference (risk 4 / 3).
+- **Recording.** Same hook replaces the ungated 1 s `setInterval`; recording behaviour unchanged. Restyled; the `N GPS points` counter moved under a collapsed `DETAILS` row; Finish/Partial/Cancel are a sticky footer.
+- **Back.** `system-back.ts`, the hardware-back table and AppRoot back wiring are unchanged (armed/active = End & Inspect, recording = cancel).
+
+### Stage 4 deviations and risks
+
+1. `HomeScreen` START markup changed from `<Text>START</Text>` to `PrimaryButton label="START"`; the two source-grep tests that matched the old markup now match `label="START"` (count still exactly 1, no `>START<`).
+2. Test `navigation-shell` previously required `onRecordPathVariant` in `HomeScreen`; it now asserts it is absent there and present on `JourneysScreen`.
+3. Order differs from the wireframe: START sits above the Competitive start card so the dominant action is not pushed below the (map-bearing) panel; the panel text already says "Full route uses the normal START above".
+4. The live map caption (`Current position · ±N m` / last-known age) is part of `AttemptLiveMap` and still shows on the map; hiding it needs a map-component change that DEC-002 asks to keep to layout only.
+5. The armed GPS badge is plain-language; the exact `GPS GOOD · ±N m` label is in GPS DETAILS and in the accessibility label.
+6. HIDE/RESTORE on incomplete cards are secondary buttons (red is reserved for failure); the confirmation dialogs are unchanged.
+7. Not verified: rendered layout (no emulator), START above the fold on small displays with large fonts, sticky-footer behaviour with the keyboard/edge-to-edge insets, background/lock behaviour of the ticker on a device. Physical Android/iOS QA is not claimed.

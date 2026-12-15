@@ -262,7 +262,8 @@ describe('partial start UI wiring (#81)', () => {
   it('the start panel renders nothing without configured journeys, so plain START is the default', () => {
     assert.match(panel, /if \(!journeys \|\| journeys\.length === 0 \|\| !activeJourney \|\| activeKey == null\) \{\s*return null;/);
     assert.match(home, /\{startPanel\}/);
-    assert.match(home, /<Text style=\{styles\.buttonText\}>START<\/Text>/, 'the original START button is untouched');
+    assert.match(home, /label="START"/, 'the one START button is the same plain START');
+    assert.equal((home.match(/label="START"/g) ?? []).length, 1);
     assert.match(app, /onStart=\{\(\) => \{\s*void onStartAttempt\(\);/);
     assert.match(app, /workspace\.startAttempt\(\)/, 'plain START takes no options');
   });

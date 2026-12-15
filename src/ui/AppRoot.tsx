@@ -831,6 +831,34 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
     [showAttempt, workspace],
   );
 
+  const changeActiveMode = useCallback(
+    (mode: TransportationMode) => {
+      void (async () => {
+        await workspace.setActiveTransportationMode(mode);
+        setActiveMode(mode);
+      })().catch((caught: unknown) => {
+        setError(caught instanceof Error ? caught.message : 'Could not change the transportation mode.');
+      });
+    },
+    [workspace],
+  );
+
+  const openLastAttempt = useCallback(
+    (attemptId: string) => {
+      void (async () => {
+        const attempt = await workspace.getAttempt(attemptId);
+        if (!attempt) {
+          setError('This attempt is no longer available.');
+          return;
+        }
+        await showAttemptResult(attempt);
+      })().catch((caught: unknown) => {
+        setError(caught instanceof Error ? caught.message : 'Could not open this result.');
+      });
+    },
+    [showAttemptResult, workspace],
+  );
+
   const getStartPosition = useCallback(async () => {
     const fix = await workspace.getCurrentPosition();
     return fix ? { latitude: fix.latitude, longitude: fix.longitude } : null;
@@ -2099,11 +2127,11 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           places={places}
           incompleteAttempts={incomplete}
           hiddenIncompleteAttempts={hiddenIncomplete}
+          journeys={journeys}
           activeTransportationMode={activeMode}
           pendingRecording={pendingRecording != null}
           pendingInterrupted={pendingRecording?.captureOutcome === 'interrupted'}
           canStartAttempt={canStartAttempt}
-          canStartNewRecording={canStartNewRecording}
           busy={busy}
           error={error}
           failedReconciliationAttemptId={failedReconciliationAttemptId}
@@ -2139,10 +2167,8 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           onRestoreIncomplete={(attemptId) => {
             void performRestoreIncomplete(attemptId);
           }}
-          onOpenSettings={openSettingsRoot}
-          onRecordPathVariant={() => {
-            void onRecordNewRoute();
-          }}
+          onChangeMode={changeActiveMode}
+          onOpenLastAttempt={openLastAttempt}
           onOpenPending={() => {
             if (pendingRecording) {
               setError(null);
@@ -2248,12 +2274,7 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           notice={backupNotice}
           restorePreview={pendingRestore}
           onOpenPlaces={onOpenPlaces}
-          onChangeMode={(mode) => {
-            void (async () => {
-              await workspace.setActiveTransportationMode(mode);
-              setActiveMode(mode);
-            })();
-          }}
+          onChangeMode={changeActiveMode}
           onExportBackup={backupService ? confirmExportBackup : undefined}
           onChooseRestoreFile={backupService ? chooseRestoreFile : undefined}
           onConfirmRestore={confirmRestore}

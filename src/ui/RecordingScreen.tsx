@@ -1,10 +1,21 @@
-import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
 
 import { formatElapsed, recordingElapsedMs } from '../domain/duration';
 import { formatFixAge } from '../domain/session';
 import type { TrackingState } from '../domain/tracking-state';
-import { styles } from './styles';
+import {
+  Card,
+  DangerButton,
+  PrimaryButton,
+  Screen,
+  ScreenHeader,
+  SecondaryButton,
+  StatValue,
+  StatusBadge,
+} from './primitives';
+import { colors, spacing, typography } from './theme';
+import { useForegroundNow } from './use-foreground-now';
 
 type RecordingScreenProps = {
   state: TrackingState;
@@ -23,76 +34,78 @@ export function RecordingScreen({
   onCancel,
   onEndAndReview,
 }: RecordingScreenProps) {
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setNowMs(Date.now());
-    }, 1000);
-    return () => clearInterval(interval);
-  }, []);
+  // Foreground-only presentation clock: no 1 s timer runs while the app is backgrounded or locked.
+  // It never touches the recording itself.
+  const nowMs = useForegroundNow();
+  const [detailsOpen, setDetailsOpen] = useState(false);
 
   const startedAtMs = state.startedAtMs ?? nowMs;
   const elapsed = formatElapsed(recordingElapsedMs(startedAtMs, nowMs));
   const finishDisabled = busy;
   const showPartialAction = state.gpsHealth === 'stale' || state.lastError != null;
+  const errorText = error ?? state.lastError;
 
   return (
-    <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.kicker}>RECORDING ROUTE</Text>
-        <Text style={styles.recordingDot}>● Recording</Text>
-        <Text style={styles.title}>{elapsed}</Text>
-        <Text style={styles.statusText}>{state.pointCount} GPS points</Text>
-        <Text style={styles.mutedText}>You can lock your phone and put it in your pocket.</Text>
-
-        {state.gpsHealth === 'waiting_for_first_fix' ? (
-          <Text style={styles.warningText}>Waiting for first GPS fix.</Text>
-        ) : null}
-        {state.gpsHealth === 'stale' && state.lastSampleAtMs != null ? (
-          <Text style={styles.warningText}>
-            No recent GPS fixes ({formatFixAge(state.lastSampleAtMs, nowMs)}). You can still finish
-            recording.
-          </Text>
-        ) : null}
-        {state.lastWarning ? <Text style={styles.warningText}>{state.lastWarning}</Text> : null}
-        {error || state.lastError ? (
-          <Text style={styles.errorText}>{error ?? state.lastError}</Text>
-        ) : null}
-
-        <View style={styles.actions}>
-          <Pressable
-            accessibilityRole="button"
-            disabled={finishDisabled}
-            onPress={onFinish}
-            style={[
-              styles.button,
-              styles.primaryButton,
-              finishDisabled ? styles.disabledButton : null,
-            ]}
-          >
-            <Text style={styles.buttonText}>FINISH RECORDING</Text>
-          </Pressable>
+    <Screen
+      contentStyle={{ gap: spacing.lg }}
+      footer={
+        <View style={{ gap: spacing.sm }}>
+          <PrimaryButton label="FINISH RECORDING" disabled={finishDisabled} onPress={onFinish} />
           {showPartialAction ? (
-            <Pressable
-              accessibilityRole="button"
+            <SecondaryButton
+              label="END AND REVIEW PARTIAL RECORDING"
               disabled={busy}
               onPress={onEndAndReview}
-              style={[styles.button, styles.secondaryButton, busy ? styles.disabledButton : null]}
-            >
-              <Text style={styles.buttonText}>END AND REVIEW PARTIAL RECORDING</Text>
-            </Pressable>
+            />
           ) : null}
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy}
-            onPress={onCancel}
-            style={[styles.button, styles.dangerButton, busy ? styles.disabledButton : null]}
-          >
-            <Text style={styles.buttonText}>Cancel</Text>
-          </Pressable>
+          <DangerButton label="Cancel" disabled={busy} onPress={onCancel} />
         </View>
-      </ScrollView>
-    </View>
+      }
+    >
+      <ScreenHeader kicker="RECORDING ROUTE" title="Recording a path variant" />
+      <View style={{ flexDirection: 'row' }}>
+        <StatusBadge tone="info" icon="●" label="Recording" />
+      </View>
+      <StatValue value={elapsed} label="Elapsed" size="hero" accessibilityLabel={`Recording elapsed ${elapsed}`} />
+      <Text style={{ ...typography.caption, color: colors.textMuted }}>
+        You can lock your phone and put it in your pocket.
+      </Text>
+
+      {state.gpsHealth === 'waiting_for_first_fix' ? (
+        <Card variant="caution">
+          <StatusBadge tone="caution" label="Waiting for first GPS fix." />
+        </Card>
+      ) : null}
+      {state.gpsHealth === 'stale' && state.lastSampleAtMs != null ? (
+        <Card variant="caution">
+          <Text style={{ ...typography.body, color: colors.caution }}>
+            No recent GPS fixes ({formatFixAge(state.lastSampleAtMs, nowMs)}). You can still finish recording.
+          </Text>
+        </Card>
+      ) : null}
+      {state.lastWarning ? (
+        <Card variant="caution">
+          <Text style={{ ...typography.body, color: colors.caution }}>{state.lastWarning}</Text>
+        </Card>
+      ) : null}
+      {errorText ? <Text style={{ ...typography.body, color: colors.danger }}>{errorText}</Text> : null}
+
+      <View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: detailsOpen }}
+          accessibilityLabel={detailsOpen ? 'Hide recording details' : 'Show recording details'}
+          onPress={() => setDetailsOpen((open) => !open)}
+          style={{ minHeight: 48, justifyContent: 'center' }}
+        >
+          <Text style={{ ...typography.label, color: colors.textMuted, letterSpacing: 1.2 }}>
+            {detailsOpen ? '▾ DETAILS' : '▸ DETAILS'}
+          </Text>
+        </Pressable>
+        {detailsOpen ? (
+          <Text style={{ ...typography.caption, color: colors.textSoft }}>{state.pointCount} GPS points</Text>
+        ) : null}
+      </View>
+    </Screen>
   );
 }

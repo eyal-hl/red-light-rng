@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import type { CompetitiveCheckpointPool } from '../domain/competitive-checkpoint';
 import type { LatLng } from '../domain/geo';
@@ -17,7 +17,9 @@ import type { TransportationMode } from '../domain/route';
 import { RouteMap } from '../map/RouteMap';
 import type { CompetitiveSegmentsService } from '../product/competitive-segments';
 import { DeferredMapSlot } from './DeferredMapSlot';
+import { Card, Chip, ChipRow, SecondaryButton, SectionHeader } from './primitives';
 import { styles } from './styles';
+import { colors, spacing, typography } from './theme';
 
 type Props = {
   segments: CompetitiveSegmentsService;
@@ -92,49 +94,45 @@ export function CheckpointStartPanel({ segments, mode, getCurrentPosition, disab
   ];
 
   return (
-    <View accessibilityLabel="Checkpoint starts">
-      <Text style={styles.sectionLabel}>START AT A CHECKPOINT</Text>
+    <Card accessibilityLabel="Checkpoint starts">
+      <SectionHeader title="Competitive start" />
+      <Text style={{ ...typography.caption, color: colors.textMuted, marginBottom: spacing.sm }}>
+        Optional. Full route is the normal START above.
+      </Text>
       {journeys.length > 1 ? (
-        <View style={styles.segmentChipRow}>
+        <ChipRow>
           {journeys.map((item) => {
             const key = `${item.pool.originPlaceId}|${item.pool.destinationPlaceId}`;
             return (
-              <Pressable
+              <Chip
                 key={key}
-                accessibilityRole="button"
+                label={`${item.originName} → ${item.destinationName}`}
+                selected={key === activeKey}
                 onPress={() => setJourneyKey(key)}
-                style={[styles.modeChip, key === activeKey ? styles.modeChipSelected : null]}
-              >
-                <Text style={styles.modeChipText}>
-                  {item.originName} → {item.destinationName}
-                </Text>
-              </Pressable>
+              />
             );
           })}
-        </View>
+        </ChipRow>
       ) : (
-        <Text style={styles.cardMeta}>
+        <Text style={{ ...typography.bodyStrong, color: colors.text }}>
           {activeJourney.originName} → {activeJourney.destinationName}
         </Text>
       )}
-      <View style={styles.segmentChipRow}>
-        {options.map((option) => {
-          const selected = sameStartSelection(option.value, selection);
-          const suggested = sameStartSelection(option.value, suggestion) && position != null;
-          return (
-            <Pressable
-              key={option.value.kind === 'full' ? 'full' : option.value.checkpointId}
-              accessibilityRole="button"
-              onPress={() => setOverride({ journey: activeKey, selection: option.value })}
-              style={[styles.modeChip, selected ? styles.modeChipSelected : null]}
-            >
-              <Text style={styles.modeChipText}>
-                {option.label}
-                {suggested ? ' · suggested' : ''}
-              </Text>
-            </Pressable>
-          );
-        })}
+      <View style={{ marginTop: spacing.sm }}>
+        <ChipRow>
+          {options.map((option) => {
+            const selected = sameStartSelection(option.value, selection);
+            const suggested = sameStartSelection(option.value, suggestion) && position != null;
+            return (
+              <Chip
+                key={option.value.kind === 'full' ? 'full' : option.value.checkpointId}
+                label={`${option.label}${suggested ? ' · suggested' : ''}`}
+                selected={selected}
+                onPress={() => setOverride({ journey: activeKey, selection: option.value })}
+              />
+            );
+          })}
+        </ChipRow>
       </View>
       <View style={styles.mapSlot}>
         <DeferredMapSlot style={styles.editorMap}>
@@ -150,38 +148,35 @@ export function CheckpointStartPanel({ segments, mode, getCurrentPosition, disab
           />
         </DeferredMapSlot>
       </View>
-      <Text style={styles.sectionLabel}>BOARDS THIS RUN COUNTS ON</Text>
+      <SectionHeader title="Boards this run counts on" />
       {selection.kind === 'full' ? (
-        <Text style={styles.statusText}>
+        <Text style={{ ...typography.caption, color: colors.textSoft }}>
           {activeJourney.originName} → {activeJourney.destinationName} (full-route board)
         </Text>
       ) : null}
       {preview.map((row) => (
-        <Text key={row.key} style={styles.statusText}>
+        <Text key={row.key} style={{ ...typography.caption, color: colors.textSoft }}>
           {row.label}
         </Text>
       ))}
       {selectedCheckpoint ? (
         <>
-          <Text style={styles.mutedText}>
+          <Text style={{ ...typography.caption, color: colors.textMuted, marginVertical: spacing.sm }}>
             Timing starts when you leave {selectedCheckpoint.name} toward {activeJourney.destinationName}. Walking to it is
             not timed, and passing other checkpoints never ends the run. It finishes at {activeJourney.destinationName}. This
             run never counts on the full-route board.
           </Text>
-          <View style={styles.actions}>
-            <Pressable
-              accessibilityRole="button"
-              disabled={disabled}
-              onPress={() => onStartAtCheckpoint(activeJourney.pool, selectedCheckpoint.id)}
-              style={[styles.button, styles.primaryButton, disabled ? styles.disabledButton : null]}
-            >
-              <Text style={styles.buttonText}>START AT {selectedCheckpoint.name.toUpperCase()}</Text>
-            </Pressable>
-          </View>
+          <SecondaryButton
+            label={`START AT ${selectedCheckpoint.name.toUpperCase()}`}
+            disabled={disabled}
+            onPress={() => onStartAtCheckpoint(activeJourney.pool, selectedCheckpoint.id)}
+          />
         </>
       ) : (
-        <Text style={styles.mutedText}>Full route uses the normal START above.</Text>
+        <Text style={{ ...typography.caption, color: colors.textMuted, marginTop: spacing.sm }}>
+          Full route uses the normal START above.
+        </Text>
       )}
-    </View>
+    </Card>
   );
 }

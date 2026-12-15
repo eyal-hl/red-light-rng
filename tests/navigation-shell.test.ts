@@ -91,13 +91,17 @@ describe('navigation shell wiring', () => {
     assert.match(appRoot, /resultExitDestination\(attempt\)/);
     assert.equal((appRoot.match(/onStart=\{/g) ?? []).length, 1);
     const home = readFileSync('src/ui/HomeScreen.tsx', 'utf8');
-    assert.equal((home.match(/>START</g) ?? []).length, 1);
+    assert.equal((home.match(/label="START"/g) ?? []).length, 1);
+    assert.doesNotMatch(home, />START</);
     assert.doesNotMatch(readFileSync('src/ui/JourneysScreen.tsx', 'utf8'), />START</);
   });
 
   it('keeps Places, Settings and journey list reachable from the roots', () => {
     assert.match(readFileSync('src/ui/SettingsScreen.tsx', 'utf8'), /onPress=\{onOpenPlaces\}/);
     assert.match(readFileSync('src/ui/JourneysScreen.tsx', 'utf8'), /onOpenJourney\(/);
-    assert.match(readFileSync('src/ui/HomeScreen.tsx', 'utf8'), /onRecordPathVariant/);
+    // Stage 4: the duplicate RECORD PATH VARIANT left Start; it stays on the Journeys tab and dashboard.
+    assert.doesNotMatch(readFileSync('src/ui/HomeScreen.tsx', 'utf8'), /RECORD PATH VARIANT|onRecordPathVariant/);
+    assert.match(readFileSync('src/ui/JourneysScreen.tsx', 'utf8'), /RECORD PATH VARIANT/);
+    assert.match(readFileSync('src/ui/JourneysScreen.tsx', 'utf8'), /onPress=\{onRecordPathVariant\}/);
   });
 });
