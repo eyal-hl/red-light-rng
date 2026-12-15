@@ -3,7 +3,6 @@ import { Text, View } from 'react-native';
 
 import { competitiveStartedAtMs, type Attempt } from '../domain/attempt';
 import { formatElapsed, formatTimeOfDay } from '../domain/duration';
-import { PATH_ANALYTICS_UNAVAILABLE_MESSAGE } from '../domain/journey-analysis';
 import { TRANSPORTATION_MODES, transportationModeLabel, type TransportationMode } from '../domain/route';
 import type { CompetitiveSegmentsService } from '../product/competitive-segments';
 import { PotentialRecordPanel } from './PotentialRecordPanel';
@@ -13,7 +12,6 @@ import {
   Chip,
   ChipRow,
   ErrorState,
-  LoadingState,
   PrimaryButton,
   Row,
   Screen,
@@ -34,10 +32,8 @@ export type ResultScreenProps = {
   error: string | null;
   /** Label of the sticky primary action: DONE (just finished) or BACK (history detail). */
   doneLabel: string;
-  pathAnalyticsError: string | null;
   onDone: () => void;
   onViewAnalysis: () => void;
-  onRetryPathAnalytics?: () => void;
   segments?: CompetitiveSegmentsService;
   /** The shared segment view failed to load: a partial / corrected hero depends on it. */
   segmentsFailed?: boolean;
@@ -67,10 +63,8 @@ export function ResultScreen({
   busy,
   error,
   doneLabel,
-  pathAnalyticsError,
   onDone,
   onViewAnalysis,
-  onRetryPathAnalytics,
   segments,
   segmentsFailed = false,
   onRetrySegments,
@@ -168,7 +162,7 @@ export function ResultScreen({
         </Card>
       ) : null}
 
-      {segments && completed && (presentation.mode === 'partial' || presentation.mode === 'corrected') ? (
+      {segments && completed && (presentation.mode === 'partial' || presentation.mode === 'corrected') && presentation.competitiveStatus === 'confirmed' ? (
         <View style={sectionGap}>
           <PotentialRecordPanel
             key={`potential-${attempt.id}-${attempt.startCorrection?.crossingAtMs ?? 'none'}`}
@@ -195,21 +189,6 @@ export function ResultScreen({
         <View style={sectionGap}>
           <ErrorState title="Segment result could not be loaded" onRetry={onRetrySegments} retryLabel="Retry" />
         </View>
-      ) : null}
-
-      {presentation.analysisStatus === 'pending' ? <LoadingState label="Loading path analytics…" /> : null}
-      {presentation.analysisStatus === 'error' ? (
-        <View style={sectionGap}>
-          <ErrorState
-            title="Path analytics failed"
-            message={pathAnalyticsError ?? undefined}
-            onRetry={onRetryPathAnalytics}
-            retryLabel="Retry"
-          />
-        </View>
-      ) : null}
-      {presentation.analysisStatus === 'unavailable' ? (
-        <Text style={[centerMuted, { color: colors.caution }]}>{PATH_ANALYTICS_UNAVAILABLE_MESSAGE}</Text>
       ) : null}
 
       <View style={sectionGap}>

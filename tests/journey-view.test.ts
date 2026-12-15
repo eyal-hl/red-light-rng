@@ -7,8 +7,12 @@ import { journeyRankedHistoryRows, type JourneyPoolSummary } from '../src/domain
 import type { JourneyPoolStatistics } from '../src/domain/journey-statistics';
 import type { SegmentBoard, SegmentBoardEntry } from '../src/domain/segment-leaderboard';
 import type { SegmentBoardsResult } from '../src/product/competitive-segments';
+import type { JourneyDepartureGrouping } from '../src/domain/journey-departure';
 import {
+  DEFAULT_SEGMENT_FILTER,
   fullRouteBoardView,
+  fullRouteSectionsVisible,
+  resolveSegmentFilterGroup,
   historyRowView,
   journeyCardViews,
   leaderboardPreview,
@@ -276,7 +280,7 @@ describe('stage 3 wiring (source checks, not visual QA)', () => {
     assert.match(detail, /selectBoardView\(/);
     assert.match(detail, /<BoardHero view=\{boardView\}/);
     assert.match(detail, /boardView\.rows/);
-    assert.match(detail, /onSegmentBoard \? \(\s*<Text[^>]*>\s*Statistics, trend and route analytics below cover the full route/);
+    assert.match(detail, /onSegmentBoard \? \(\s*<Card[^>]*>\s*<Text[^>]*>\s*Full route statistics, route analytics, path variants and history are not shown for a segment board/);
     assert.match(detail, /<JourneyStatisticsDashboard/);
   });
 
@@ -288,7 +292,7 @@ describe('stage 3 wiring (source checks, not visual QA)', () => {
 
   it('AppRoot keeps history mode and filter state and the board selection per journey', () => {
     assert.match(root, /journeyBoard\.pool === journeyPoolKey\(screen\.pool\)/);
-    assert.match(root, /setJourneyBoard\(null\);\s*setScreen\(\{ kind: 'journey', pool \}\);/);
+    assert.match(root, /setJourneyBoard\(null\);\s*setJourneySegmentFilter\(null\);\s*setScreen\(\{ kind: 'journey', pool \}\);/);
     assert.match(root, /onBackFromHistoryDetail/);
   });
 
@@ -296,7 +300,7 @@ describe('stage 3 wiring (source checks, not visual QA)', () => {
     const start = root.indexOf('const onBackFromHistoryDetail');
     const back = root.slice(start, root.indexOf('Result sub-views (redesign 2.0 stage 2)'));
     assert.match(back, /screen\.returnTo === 'journey'/);
-    assert.doesNotMatch(back, /setHistoryMode|setHistoryGroupFilter|setJourneyBoard/);
+    assert.doesNotMatch(back, /setHistoryMode|setHistoryGroupFilter|setJourneyBoard|setJourneySegmentFilter/);
     // Only a fresh open of the history from the dashboard resets mode and filter.
     assert.match(root, /setHistoryMode\('chronological'\);\s*setHistoryGroupFilter\(null\);\s*setScreen\(\{ kind: 'history'/);
   });
@@ -305,5 +309,79 @@ describe('stage 3 wiring (source checks, not visual QA)', () => {
     assert.match(root, /retryJourneyHotspots/);
     assert.match(readFileSync('src/ui/JourneyDelayHotspots.tsx', 'utf8'), /onRetry/);
     assert.match(readFileSync('src/ui/JourneySegmentBoards.tsx', 'utf8'), /onRetry=\{state\.retry\}/);
+  });
+});
+
+describe('segment board scope (PR #86 review finding 2)', () => {
+  const detail = readFileSync('src/ui/JourneyDetailScreen.tsx', 'utf8');
+  const root = readFileSync('src/ui/AppRoot.tsx', 'utf8');
+  const group = (key: string, weekday: number | null, hourBucket: number | null) => ({
+    key,
+    label: key,
+    weekday,
+    hourBucket,
+    attemptCount: 5,
+    rankedCount: 5,
+  });
+  const grouping = {
+    weekdayGroups: [group('weekday:1', 1, null)],
+    hourGroups: [group('hour:8', null, 8)],
+  } as unknown as JourneyDepartureGrouping;
+
+  it('full-route-only sections are visible on the full board and hidden on a segment board', () => {
+    const full = selectBoardView({
+      selection: 'full',
+      boards: [board('A>B', [entry('s1', 90_000, 1, 1_000)])],
+      boardsLoaded: true,
+      full: { summary: summary(), statistics: statistics(), rankedRows },
+    });
+    const segment = selectBoardView({
+      selection: 'A>B',
+      boards: [board('A>B', [entry('s1', 90_000, 1, 1_000)])],
+      boardsLoaded: true,
+      full: { summary: summary(), statistics: statistics(), rankedRows },
+    });
+    assert.equal(fullRouteSectionsVisible(full), true);
+    assert.equal(fullRouteSectionsVisible(segment), false);
+    // A vanished segment falls back to the full route, so full sections return with the fallback label.
+    const fellBack = selectBoardView({
+      selection: 'gone',
+      boards: [],
+      boardsLoaded: true,
+      full: { summary: summary(), statistics: statistics(), rankedRows },
+    });
+    assert.equal(fullRouteSectionsVisible(fellBack), true);
+    assert.equal(fellBack.fellBack, true);
+  });
+
+  it('the remembered segment filter resolves against current groups; a vanished group means All', () => {
+    assert.deepEqual(DEFAULT_SEGMENT_FILTER, { groupKey: null, sort: 'ranked', expanded: false });
+    assert.equal(resolveSegmentFilterGroup(grouping, null), null);
+    assert.equal(resolveSegmentFilterGroup(grouping, 'weekday:1')?.weekday, 1);
+    assert.equal(resolveSegmentFilterGroup(grouping, 'hour:8')?.hourBucket, 8);
+    assert.equal(resolveSegmentFilterGroup(grouping, 'weekday:9'), null);
+  });
+
+  it('the dashboard gates map, route analytics, variants, record-variant and HISTORY on the full board only', () => {
+    assert.match(detail, /const showFullRouteSections = fullRouteSectionsVisible\(boardView\)/);
+    assert.match(detail, /showFullRouteSections \? \(\s*<View style=\{styles\.mapSlot\}>/);
+    assert.match(detail, /showFullRouteSections \? \(\s*<>\s*<SectionHeader title="Route analytics" \/>/);
+    assert.match(detail, /<SectionHeader title="Route variants" \/>[\s\S]*?RECORD PATH VARIANT[\s\S]*?<\/>\s*\) : null\}/);
+    assert.match(detail, /showFullRouteSections \? <PrimaryButton label="HISTORY"/);
+    // No navigation to the full-route-only history from a segment board; the explicit way back is the board switch.
+    assert.match(detail, /label="SHOW FULL ROUTE"[\s\S]*?chooseBoard\(FULL_ROUTE_SELECTION\)/);
+    assert.doesNotMatch(detail.slice(detail.indexOf('SHOW FULL ROUTE'), detail.indexOf('SHOW FULL ROUTE') + 400), /onHistory/);
+    // The segment list keeps its own order and filter controls and the full leaderboard expansion.
+    assert.match(detail, /<SegmentBoardControls/);
+    assert.match(detail, /SHOW ALL \$\{boardView\.rows\.length\}/);
+  });
+
+  it('segment filter / order / expansion live in AppRoot per journey, so an attempt round trip restores them', () => {
+    assert.match(detail, /segmentFilter=\{|segmentFilter: hostSegmentFilter/);
+    assert.match(root, /segmentFilter=\{selectedSegmentFilter\}/);
+    assert.match(root, /onSegmentFilterChange=\{changeJourneySegmentFilter\}/);
+    assert.match(root, /journeySegmentFilter\.pool === journeyPoolKey\(screen\.pool\)/);
+    // The remembered selection is per journey and reset only when a journey is opened fresh.
+    assert.match(root, /setJourneySegmentFilter\(null\);\s*setScreen\(\{ kind: 'journey', pool \}\)/);
   });
 });

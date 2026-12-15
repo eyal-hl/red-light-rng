@@ -1,10 +1,10 @@
 import { describeUnavailability, type HistoryRow } from '../domain/attempt-analysis';
 import { formatAttemptStamp, formatElapsed, formatOrdinal, formatSignedDelta } from '../domain/duration';
-import type { JourneyDepartureGroup } from '../domain/journey-departure';
+import type { JourneyDepartureGrouping, JourneyDepartureGroup } from '../domain/journey-departure';
 import type { JourneyPoolSummary } from '../domain/journey-analysis';
 import type { JourneyPoolStatistics } from '../domain/journey-statistics';
 import { transportationModeIcon, transportationModeLabel } from '../domain/route';
-import type { SegmentBoard } from '../domain/segment-leaderboard';
+import type { SegmentBoard, SegmentBoardSort } from '../domain/segment-leaderboard';
 import type { SegmentBoardsResult } from '../product/competitive-segments';
 import { FULL_ROUTE_SELECTION, sourceLabel } from '../product/competitive-segments-view';
 
@@ -101,6 +101,41 @@ export function resolveBoardSelection(selection: string, boards: readonly Segmen
   }
   // Boards still loading: keep Full route shown but do not claim the segment vanished.
   return { active: FULL_ROUTE_SELECTION, fellBack: boardsLoaded };
+}
+
+/**
+ * The segment board's own filter / order / expansion, remembered per journey by the host so a round
+ * trip to an attempt detail restores exactly what was on screen (in memory only, no persistence).
+ * Presentation state only: it selects among the boards and rows the canonical segment service
+ * already returned and never ranks or sorts anything itself.
+ */
+export type JourneySegmentFilter = {
+  /** `JourneyDepartureGroup.key` of the active weekday / time-of-day filter; null = All. */
+  groupKey: string | null;
+  sort: SegmentBoardSort;
+  expanded: boolean;
+};
+
+export const DEFAULT_SEGMENT_FILTER: JourneySegmentFilter = { groupKey: null, sort: 'ranked', expanded: false };
+
+/** Resolve a remembered group key against the journey's current groups; a vanished group means All. */
+export function resolveSegmentFilterGroup(
+  grouping: JourneyDepartureGrouping,
+  groupKey: string | null,
+): JourneyDepartureGroup | null {
+  if (groupKey == null) {
+    return null;
+  }
+  return [...grouping.weekdayGroups, ...grouping.hourGroups].find((item) => item.key === groupKey) ?? null;
+}
+
+/**
+ * Sections that describe the whole route (statistics, route analytics, wait heat / hotspots, path
+ * variants, the generic full-route HISTORY) are shown only on the Full route board. A segment board
+ * shows its own hero, filters, order and leaderboard, with an explicit way back to Full route.
+ */
+export function fullRouteSectionsVisible(board: Pick<BoardView, 'kind'>): boolean {
+  return board.kind === 'full';
 }
 
 export type StaleSegmentsNotice = { staleCount: number; message: string };

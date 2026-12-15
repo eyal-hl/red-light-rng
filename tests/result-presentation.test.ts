@@ -7,6 +7,8 @@ import type { JourneyFocusAnalysis } from '../src/domain/journey-analysis';
 import type { AttemptStartCorrection } from '../src/domain/start-correction';
 import type { AttemptSegmentRow, AttemptSegmentsView } from '../src/product/competitive-segments-view';
 import {
+  COMPETITIVE_RESULT_PENDING_MESSAGE,
+  COMPETITIVE_RESULT_UNAVAILABLE_MESSAGE,
   CORRECTION_PENDING_MESSAGE,
   CORRECTION_UNAVAILABLE_MESSAGE,
   COMPARISON_PENDING_MESSAGE,
@@ -186,17 +188,16 @@ describe('result presentation: full route', () => {
     assert.equal(p.record.statusLine, COMPARISON_PENDING_MESSAGE);
     assert.equal(p.record.trophy, false);
     assert.equal(p.record.rankText, null);
-    assert.equal(p.analysisStatus, 'pending');
     assert.deepEqual(p.share, { shareable: false, reason: 'analysis_pending' });
   });
 
-  it('analysis error and unavailable are reported without touching the hero', () => {
-    const errored = selectResultPresentation(input(FULL, { journey: journey(), pathAnalyticsError: 'boom' }));
-    assert.equal(errored.analysisStatus, 'error');
+  it('path analytics states never reach the primary result presentation (they live on the Analysis screen)', () => {
+    const errored = selectResultPresentation(input(FULL, { journey: journey() }));
+    assert.equal('analysisStatus' in errored, false);
     assert.equal(errored.hero.state, 'time');
     const unavailable = selectResultPresentation(input(FULL, { journey: journey({ pathUnavailable: true }) }));
-    assert.equal(unavailable.analysisStatus, 'unavailable');
     assert.equal(unavailable.record.kind, 'personal_best');
+    assert.equal(unavailable.status.label, 'Completed');
   });
 
   it('prefers the journey official time but falls back to the attempt (no journey yet)', () => {
@@ -583,5 +584,103 @@ describe('result presentation: non-valid partials and never-loading sources (sta
     assert.equal(p.hero.state, 'none');
     assert.equal(p.hero.state === 'none' ? p.hero.message : null, CORRECTION_UNAVAILABLE_MESSAGE);
     assert.equal(p.record.kind, 'unavailable');
+  });
+});
+
+describe('result presentation: corrected evidence is not a competitive result until confirmed', () => {
+  const unavailableView = (message: string) =>
+    segmentsView({
+      rows: [],
+      correction: {
+        checkpointName: 'Junction',
+        competitiveMs: 342_000,
+        recordedMs: 442_000,
+        state: 'unavailable',
+        unavailableMessage: message,
+      },
+    });
+  const appliedView = (rows = [row({ pbStatus: 'new_pb', rank: 1 })]) =>
+    segmentsView({
+      rows,
+      correction: { checkpointName: 'Junction', competitiveMs: 342_000, recordedMs: 442_000, state: 'applied', unavailableMessage: null },
+    });
+  const claimsMembership = (lines: string[]) => lines.some((line) => /counts on|Counted from/i.test(line));
+
+  function assertNoCompetitiveClaim(p: ReturnType<typeof selectResultPresentation>) {
+    assert.equal(p.mode, 'corrected');
+    assert.equal(p.status.label, 'Recorded', 'a neutral recording badge, never the success Completed');
+    assert.equal(p.status.tone, 'neutral');
+    assert.notEqual(p.hero.state, 'time');
+    assert.equal(p.record.trophy, false);
+    assert.equal(p.record.headline, null);
+    assert.equal(p.record.rankText, null);
+    assert.equal(p.record.comparison, null);
+    assert.equal(claimsMembership(p.provenanceDetails), false, 'no board-membership claim');
+    assert.equal(p.provenanceSummary?.startsWith('Corrected from'), false);
+    assert.equal(p.share.shareable, false);
+  }
+
+  it('pending: neutral Recorded badge, competitive result pending, recorded provenance kept', () => {
+    const p = selectResultPresentation(input(CORRECTED));
+    assertNoCompetitiveClaim(p);
+    assert.equal(p.competitiveStatus, 'pending');
+    assert.equal(p.record.statusLine, COMPETITIVE_RESULT_PENDING_MESSAGE);
+    assert.ok(p.provenanceDetails.some((line) => line.includes('Recorded full run:') || line.includes('not counted on any board')));
+  });
+
+  it('evidence unavailable (stale config / removed or changed checkpoint): recorded, on no board, recorded time stays in provenance', () => {
+    const p = selectResultPresentation(
+      input(CORRECTED, { segments: unavailableView('Correction evidence unavailable. The checkpoint was removed.') }),
+    );
+    assertNoCompetitiveClaim(p);
+    assert.equal(p.competitiveStatus, 'unavailable');
+    assert.equal(p.record.statusLine, COMPETITIVE_RESULT_UNAVAILABLE_MESSAGE);
+    assert.ok(p.provenanceDetails.some((line) => line.includes('Recorded full run: 7:22')));
+    assert.ok(p.provenanceDetails.some((line) => /no board/.test(line) && /Revert/.test(line)));
+    assert.equal(p.share.reason, 'correction_evidence_unavailable');
+  });
+
+  it('load failure and absent service fail closed the same way', () => {
+    for (const extra of [{ segmentsFailed: true }, { segmentsAbsent: true }] as const) {
+      const p = selectResultPresentation(input(CORRECTED, extra));
+      assertNoCompetitiveClaim(p);
+      assert.equal(p.competitiveStatus, 'unavailable');
+      assert.equal(p.record.statusLine, COMPETITIVE_RESULT_UNAVAILABLE_MESSAGE);
+    }
+  });
+
+  it('stale segment config on the view (unconfigured) never reads as completed or counted', () => {
+    const p = selectResultPresentation(
+      input(CORRECTED, { segments: segmentsView({ state: 'unconfigured', rows: [], correction: null }) }),
+    );
+    assertNoCompetitiveClaim(p);
+  });
+
+  it('recovery to valid: confirmed Completed badge, counted provenance, hero and share return', () => {
+    const before = selectResultPresentation(input(CORRECTED, { segments: unavailableView('Correction evidence unavailable.') }));
+    const after = selectResultPresentation(input(CORRECTED, { segments: appliedView() }));
+    assert.equal(before.status.label, 'Recorded');
+    assert.equal(after.status.label, 'Completed');
+    assert.equal(after.status.tone, 'success');
+    assert.equal(after.competitiveStatus, 'confirmed');
+    assert.equal(after.hero.state, 'time');
+    assert.equal(after.record.kind, 'segment_pb');
+    assert.ok(after.provenanceDetails.some((line) => line.includes('counts on segment boards, not the full-route board')));
+    assert.ok(after.provenanceDetails.some((line) => line.includes('Recorded full run: 7:22')));
+    assert.deepEqual(after.share, { shareable: true, reason: null });
+  });
+
+  it('applied but segment rows not (yet) usable: time kept, still no board-membership claim', () => {
+    const p = selectResultPresentation(input(CORRECTED, { segments: appliedView([]) }));
+    assert.equal(p.hero.state, 'time');
+    assert.equal(p.record.kind, 'unavailable');
+    assert.equal(p.provenanceDetails.some((line) => /counts on segment boards/i.test(line)), false);
+  });
+
+  it('a plain checkpoint partial whose segment row is unusable no longer claims board membership', () => {
+    const p = selectResultPresentation(
+      input(CHECKPOINT_PARTIAL, { segments: segmentsView({ rows: [] }) }),
+    );
+    assert.equal(p.provenanceDetails.some((line) => /Counts on segment boards/i.test(line)), false);
   });
 });

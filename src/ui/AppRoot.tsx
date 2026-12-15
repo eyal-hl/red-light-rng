@@ -105,6 +105,7 @@ import { BottomTabBar, PrimaryButton, Screen, ScreenHeader } from './primitives'
 import { colors, spacing, typography } from './theme';
 import type { RootTabId } from './theme';
 import { JourneyDetailScreen } from './JourneyDetailScreen';
+import { DEFAULT_SEGMENT_FILTER, type JourneySegmentFilter } from './journey-view';
 import { PlaceEditorScreen, type PlaceEditorDraft } from './PlaceEditorScreen';
 import { PlacesScreen } from './PlacesScreen';
 import { RecordingScreen } from './RecordingScreen';
@@ -204,6 +205,11 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
   const [hotspotsRetryKey, setHotspotsRetryKey] = useState(0);
   // Selected dashboard board, remembered per journey so a round trip to an attempt keeps it (no persistence).
   const [journeyBoard, setJourneyBoard] = useState<{ pool: string; key: string } | null>(null);
+  // The segment board's filter / order / expansion, remembered per journey the same way.
+  const [journeySegmentFilter, setJourneySegmentFilter] = useState<{
+    pool: string;
+    filter: JourneySegmentFilter;
+  } | null>(null);
   const [activeAttempt, setActiveAttempt] = useState<Attempt | null>(null);
   const [originName, setOriginName] = useState<string | null>(null);
   const [startZoneStatus, setStartZoneStatus] = useState<PlaceStartZoneStatus>(LOCATING_ZONE);
@@ -1405,6 +1411,7 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
       setError(null);
       setHistoryGroupFilter(null);
       setJourneyBoard(null);
+      setJourneySegmentFilter(null);
       setScreen({ kind: 'journey', pool });
       const loaded = await loadJourney(pool);
       if (loaded.kind === 'superseded') {
@@ -1432,6 +1439,16 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
       setJourneyBoard({ pool: journeyPoolKey(current.pool), key });
     }
   }, []);
+  const changeJourneySegmentFilter = useCallback((filter: JourneySegmentFilter) => {
+    const current = screenRef.current;
+    if (current.kind === 'journey') {
+      setJourneySegmentFilter({ pool: journeyPoolKey(current.pool), filter });
+    }
+  }, []);
+  const selectedSegmentFilter =
+    screen.kind === 'journey' && journeySegmentFilter != null && journeySegmentFilter.pool === journeyPoolKey(screen.pool)
+      ? journeySegmentFilter.filter
+      : DEFAULT_SEGMENT_FILTER;
   const selectedBoardKey =
     screen.kind === 'journey' && journeyBoard != null && journeyBoard.pool === journeyPoolKey(screen.pool)
       ? journeyBoard.key
@@ -2377,6 +2394,8 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           onRetryHotspots={retryJourneyHotspots}
           selectedBoard={selectedBoardKey}
           onSelectBoard={selectJourneyBoard}
+          segmentFilter={selectedSegmentFilter}
+          onSegmentFilterChange={changeJourneySegmentFilter}
           onRecordPathVariant={
             canStartNewRecording
               ? () => {

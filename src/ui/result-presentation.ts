@@ -62,7 +62,12 @@ export type ResultRecord = {
   statusLine: string | null;
 };
 
-export type ResultAnalysisStatus = 'none' | 'pending' | 'error' | 'unavailable';
+/**
+ * Whether the run's competitive (board-eligible) result is established. Only a corrected start can
+ * be `pending` / `unavailable` while the measured recording itself stays valid; every other mode
+ * is `confirmed` (the hero/record states carry any loading or unavailability).
+ */
+export type ResultCompetitiveStatus = 'confirmed' | 'pending' | 'unavailable';
 
 export type ResultPresentation = {
   mode: ResultMode;
@@ -78,7 +83,7 @@ export type ResultPresentation = {
   provenanceDetails: string[];
   /** DNF / DNS / cancelled / abandoned / not-official explanation. */
   incompleteMessage: string | null;
-  analysisStatus: ResultAnalysisStatus;
+  competitiveStatus: ResultCompetitiveStatus;
   share: { shareable: boolean; reason: ShareCardNotShareableReason | null };
   canHide: boolean;
   canRestore: boolean;
@@ -105,9 +110,6 @@ export type ResultPresentationInput = {
   journeySettled?: boolean;
   /** Debug-derived DNS/DNF label, when the debug trace has loaded (otherwise derived from the attempt). */
   incompleteLabelOverride?: string | null;
-  pathAnalyticsPending?: boolean;
-  pathAnalyticsError?: string | null;
-  pathAnalyticsUnavailable?: boolean;
 };
 
 const NO_RECORD: ResultRecord = {
@@ -129,6 +131,8 @@ export const COMPARISON_UNAVAILABLE_MESSAGE = 'Comparison unavailable';
 export const SEGMENT_RESULT_UNAVAILABLE_MESSAGE = 'Segment ranking unavailable for this run';
 export const UNRANKED_MESSAGE = 'Unranked';
 export const FIRST_RUN_MESSAGE = 'First run on this journey';
+export const COMPETITIVE_RESULT_PENDING_MESSAGE = 'Competitive result pending';
+export const COMPETITIVE_RESULT_UNAVAILABLE_MESSAGE = 'Competitive result unavailable';
 export const TIME_UNAVAILABLE_MESSAGE = 'Official time unavailable';
 
 /** `7 minutes 21 seconds`, for the hero's accessibility label. */
@@ -203,13 +207,6 @@ function partialRouteName(input: ResultPresentationInput): string {
   if (checkpoint && destination) return `${checkpoint} → ${destination}`;
   if (checkpoint) return checkpoint;
   return input.title;
-}
-
-function analysisStatusOf(input: ResultPresentationInput): ResultAnalysisStatus {
-  if (input.pathAnalyticsPending) return 'pending';
-  if (input.pathAnalyticsError) return 'error';
-  if (input.pathAnalyticsUnavailable || input.journey?.pathUnavailable) return 'unavailable';
-  return 'none';
 }
 
 function fullRecord(journey: JourneyFocusAnalysis | null, settled: boolean): ResultRecord {
@@ -344,7 +341,7 @@ export function selectResultPresentation(input: ResultPresentationInput): Result
     share: shareResult,
     canHide,
     canRestore,
-    analysisStatus: 'none' as ResultAnalysisStatus,
+    competitiveStatus: 'confirmed' as ResultCompetitiveStatus,
     provenanceSummary: null as string | null,
     provenanceDetails: [] as string[],
     incompleteMessage: null as string | null,
@@ -389,7 +386,6 @@ export function selectResultPresentation(input: ResultPresentationInput): Result
       routeName: journeyRouteName(input),
       hero: ms == null ? { state: 'none', message: TIME_UNAVAILABLE_MESSAGE } : timeHero(ms, 'Official time'),
       record: fullRecord(input.journey, input.journeySettled === true),
-      analysisStatus: analysisStatusOf(input),
     };
   }
 
@@ -436,32 +432,72 @@ export function selectResultPresentation(input: ResultPresentationInput): Result
   if (hero.state === 'time') {
     record = partialRecord(input);
   } else if (hero.state === 'pending') {
-    record = { ...NO_RECORD, kind: 'pending' };
+    record = { ...NO_RECORD, kind: 'pending', statusLine: COMPETITIVE_RESULT_PENDING_MESSAGE };
   } else {
-    record = corrected ? { ...NO_RECORD, kind: 'unavailable' } : NO_RECORD;
+    record = corrected
+      ? { ...NO_RECORD, kind: 'unavailable', statusLine: COMPETITIVE_RESULT_UNAVAILABLE_MESSAGE }
+      : NO_RECORD;
   }
+  // A corrected start is only a competitive result once its evidence is confirmed. Until then the
+  // measured recording is still a completed run, but it is on no board, so it claims no time, rank,
+  // PB or potential and never reads as a success (conservative exclusion, DEC-016 addendum).
+  const competitiveStatus: ResultCompetitiveStatus =
+    !corrected || hero.state === 'time' ? 'confirmed' : hero.state === 'pending' ? 'pending' : 'unavailable';
+  const onSegmentBoard = record.kind.startsWith('segment_');
 
   const provenanceDetails: string[] = [];
   if (corrected) {
-    provenanceDetails.push(`Counted from ${checkpoint ?? 'the corrected checkpoint'} (corrected after the run).`);
+    if (competitiveStatus === 'confirmed') {
+      provenanceDetails.push(`Counted from ${checkpoint ?? 'the corrected checkpoint'} (corrected after the run).`);
+    }
     if (recordedMs != null) {
       provenanceDetails.push(`Recorded full run: ${formatElapsed(recordedMs)}. The recorded GPS and official time are kept.`);
     }
-    provenanceDetails.push('The walking prefix is excluded; this run counts on segment boards, not the full-route board or personal best.');
+    if (competitiveStatus === 'confirmed') {
+      provenanceDetails.push(
+        onSegmentBoard
+          ? 'The walking prefix is excluded; this run counts on segment boards, not the full-route board or personal best.'
+          : 'The walking prefix is excluded; this run is not on the full-route board or personal best.',
+      );
+    } else {
+      provenanceDetails.push(
+        competitiveStatus === 'pending'
+          ? 'Checking the corrected start. Until it is confirmed this run is not counted on any board.'
+          : 'The corrected start is not confirmed, so this run is on no board (full route or segment). Revert the correction to restore the recorded start.',
+      );
+    }
   } else {
     provenanceDetails.push(checkpoint ? `Started at ${checkpoint}.` : 'Started at a checkpoint.');
-    provenanceDetails.push('Counts on segment boards only, never on the full-route board or personal best.');
+    provenanceDetails.push(
+      onSegmentBoard
+        ? 'Counts on segment boards only, never on the full-route board or personal best.'
+        : 'Never counts on the full-route board or personal best.',
+    );
   }
+
+  const provenanceSummary = corrected
+    ? competitiveStatus === 'confirmed'
+      ? `Corrected from ${checkpoint ?? 'a checkpoint'}`
+      : competitiveStatus === 'pending'
+        ? `Checking corrected start from ${checkpoint ?? 'a checkpoint'}`
+        : `Corrected start from ${checkpoint ?? 'a checkpoint'} not confirmed`
+    : checkpoint
+      ? `Started at ${checkpoint}`
+      : null;
 
   return {
     ...base,
     mode: corrected ? 'corrected' : 'partial',
-    status: { tone: 'success', label: 'Completed' },
+    status:
+      competitiveStatus === 'confirmed'
+        ? { tone: 'success', label: 'Completed' }
+        : { tone: 'neutral', label: 'Recorded' },
+    competitiveStatus,
     scopeLabel: corrected ? 'Corrected start' : 'Partial run',
     routeName: partialRouteName(input),
     hero,
     record,
-    provenanceSummary: corrected ? `Corrected from ${checkpoint ?? 'a checkpoint'}` : checkpoint ? `Started at ${checkpoint}` : null,
+    provenanceSummary,
     provenanceDetails,
   };
 }

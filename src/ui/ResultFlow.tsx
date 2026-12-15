@@ -145,9 +145,6 @@ export function ResultFlow({
     segmentsAbsent: !segments,
     journeySettled: !pathAnalyticsPending,
     incompleteLabelOverride: debug?.place.incompleteLabel ?? null,
-    pathAnalyticsPending,
-    pathAnalyticsError,
-    pathAnalyticsUnavailable,
   });
 
   const shareable = presentation.share.shareable;
@@ -182,10 +179,8 @@ export function ResultFlow({
         busy={busy}
         error={error}
         doneLabel={doneLabel}
-        pathAnalyticsError={pathAnalyticsError}
         onDone={onDone}
         onViewAnalysis={onViewAnalysis}
-        onRetryPathAnalytics={onRetryPathAnalytics}
         segments={segments}
         segmentsFailed={segmentsLoad?.status === 'error'}
         onRetrySegments={() => setRetryNonce((value) => value + 1)}

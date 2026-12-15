@@ -121,4 +121,23 @@ describe('result / analysis / diagnostics split (redesign 2.0 stage 2)', () => {
     assert.doesNotMatch(resultScreen, /#[0-9a-fA-F]{6}/);
     assert.doesNotMatch(read('StartCorrectionPanel.tsx') + read('PotentialRecordPanel.tsx') + read('AttemptSegmentsPanel.tsx'), /#[0-9a-fA-F]{6}/);
   });
+
+  it('the primary result carries no path-analytics loading, error, retry or unavailable states (Analysis owns them)', () => {
+    assert.doesNotMatch(resultScreen, /path analytics|Path analytics|PATH_ANALYTICS|onRetryPathAnalytics|pathAnalyticsError|analysisStatus/i);
+    assert.match(resultScreen, /View analysis/);
+    assert.match(resultScreen, /<StartCorrectionPanel/);
+    assert.match(resultScreen, /onShare \? \(/);
+    assert.match(analysis, /LoadingState label="Loading path analytics…"/);
+    assert.match(analysis, /title="Path analytics failed"|Path analytics failed/);
+    assert.match(analysis, /onRetry=\{onRetryPathAnalytics\}/);
+    assert.match(analysis, /PATH_ANALYTICS_UNAVAILABLE_MESSAGE/);
+    // The selector no longer takes path states, so the hero/record can't be gated on them.
+    const call = flow.slice(flow.indexOf('selectResultPresentation({'), flow.indexOf('const shareable'));
+    assert.doesNotMatch(call, /pathAnalytics(Error|Unavailable)|^\s*pathAnalyticsPending,/m);
+  });
+
+  it('keeps the correction revert and potential panel behaviour: revert always rendered, potential only for a confirmed result', () => {
+    assert.match(resultScreen, /segments && onApplyStartCorrection && onRevertStartCorrection && completed/);
+    assert.match(resultScreen, /presentation\.competitiveStatus === 'confirmed'/);
+  });
 });
