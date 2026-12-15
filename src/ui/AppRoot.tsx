@@ -99,6 +99,10 @@ import { AttemptScreen } from './AttemptScreen';
 import { CourseEditorScreen } from './CourseEditorScreen';
 import { HistoryScreen } from './HistoryScreen';
 import { HomeScreen } from './HomeScreen';
+import { JourneysScreen } from './JourneysScreen';
+import { isTabBarVisible, resolveTabSelection, rootTabForScreen } from './navigation-shell';
+import { BottomTabBar } from './primitives';
+import type { RootTabId } from './theme';
 import { JourneyDetailScreen } from './JourneyDetailScreen';
 import { PlaceEditorScreen, type PlaceEditorDraft } from './PlaceEditorScreen';
 import { PlacesScreen } from './PlacesScreen';
@@ -1303,26 +1307,39 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
     }
   }, [backupService, pendingRestore, refreshHome]);
 
-  const leaveToHome = useCallback(() => {
+  const leaveToRoot = useCallback(
+    (root: 'home' | 'journeys') => {
+      setError(null);
+      const abandoned = beginJourneySnapshotLoad(journeyLoadTokenRef.current);
+      journeyLoadTokenRef.current = abandoned.token;
+      activeJourneyPoolRef.current = null;
+      setJourneySnapshotReady(abandoned.snapshotReady);
+      resultSessionRef.current = {
+        ...resultSessionRef.current,
+        gate: invalidateResultPresentation(resultSessionRef.current.gate),
+      };
+      pathAnalyticsAbortRef.current?.abort();
+      setDebugPending(false);
+      setPathAnalyticsPending(false);
+      setPathAnalyticsUnavailable(false);
+      setDebugError(null);
+      setPathAnalyticsError(null);
+      screenRef.current = { kind: root };
+      setScreen({ kind: root });
+      void refreshHome();
+    },
+    [refreshHome],
+  );
+
+  const leaveToHome = useCallback(() => leaveToRoot('home'), [leaveToRoot]);
+  const leaveJourneyToJourneys = useCallback(() => leaveToRoot('journeys'), [leaveToRoot]);
+
+  const openSettingsRoot = useCallback(() => {
     setError(null);
-    const abandoned = beginJourneySnapshotLoad(journeyLoadTokenRef.current);
-    journeyLoadTokenRef.current = abandoned.token;
-    activeJourneyPoolRef.current = null;
-    setJourneySnapshotReady(abandoned.snapshotReady);
-    resultSessionRef.current = {
-      ...resultSessionRef.current,
-      gate: invalidateResultPresentation(resultSessionRef.current.gate),
-    };
-    pathAnalyticsAbortRef.current?.abort();
-    setDebugPending(false);
-    setPathAnalyticsPending(false);
-    setPathAnalyticsUnavailable(false);
-    setDebugError(null);
-    setPathAnalyticsError(null);
-    screenRef.current = { kind: 'home' };
-    setScreen({ kind: 'home' });
-    void refreshHome();
-  }, [refreshHome]);
+    setBackupNotice(null);
+    setPendingRestore(null);
+    setScreen({ kind: 'settings' });
+  }, []);
 
   const onOpenJourney = useCallback(
     async (originPlaceId: string, destinationPlaceId: string, transportationMode: TransportationMode) => {
@@ -1339,7 +1356,7 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
         activeJourneyPoolRef.current = null;
         setJourneySnapshotReady(false);
         await refreshHome();
-        setScreen({ kind: 'home' });
+        setScreen({ kind: 'journeys' });
       }
     },
     [loadJourney, refreshHome],
@@ -1719,6 +1736,11 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
     }
   }, [destinationPlace, journeySummary, loadJourney, originPlace, screen, workspace]);
 
+  const leavePlacesToSettings = useCallback(() => {
+    setError(null);
+    setScreen({ kind: 'settings' });
+  }, []);
+
   const onOpenPlaces = useCallback(() => {
     setError(null);
     setRadiiJustChanged(false);
@@ -1915,6 +1937,8 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
     const sub = BackHandler.addEventListener('hardwareBackPress', () =>
       handleSystemBack(screen.kind, {
         leaveToHome,
+        leavePlacesToSettings,
+        leaveJourneyToJourneys,
         cancelRecording: () => {
           void onCancel();
         },
@@ -1940,7 +1964,9 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
   }, [
     leaveCheckpointsToJourney,
     leaveDetailToJourney,
+    leaveJourneyToJourneys,
     leavePlaceEditor,
+    leavePlacesToSettings,
     leaveToHome,
     onAcknowledgeAttempt,
     onBackFromHistory,
@@ -1950,6 +1976,26 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
     onEndAndInspectAttempt,
     screen.kind,
   ]);
+
+  const tabBarTab: RootTabId | null = isTabBarVisible(screen.kind) ? rootTabForScreen(screen.kind) : null;
+  // Tab switches only reuse already-loaded snapshots (leaveToRoot's refreshHome is the same
+  // cheap snapshot load Home back-navigation always did); no GPS or analytics work happens here.
+  const onSelectTab = useCallback(
+    (tab: RootTabId) => {
+      const selection = resolveTabSelection(screenRef.current.kind, tab);
+      if (selection.action === 'none') {
+        return;
+      }
+      if (selection.tab === 'start') {
+        leaveToRoot('home');
+      } else if (selection.tab === 'journeys') {
+        leaveToRoot('journeys');
+      } else {
+        openSettingsRoot();
+      }
+    },
+    [leaveToRoot, openSettingsRoot],
+  );
 
   const resultTitle = journeyFocus?.summary.title ?? originName ?? 'Attempt';
   const placeNameById = (placeId: string | null) =>
@@ -1969,6 +2015,7 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
   return (
     <View style={styles.screen}>
       <StatusBar style="light" />
+      <View style={styles.screenBody}>
       {screen.kind === 'loading' ? (
         <View style={styles.content}>
           <Text style={styles.mutedText}>Loading…</Text>
@@ -2000,7 +2047,6 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
       ) : null}
       {screen.kind === 'home' ? (
         <HomeScreen
-          journeys={journeys}
           places={places}
           incompleteAttempts={incomplete}
           hiddenIncompleteAttempts={hiddenIncomplete}
@@ -2028,9 +2074,6 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
               />
             ) : undefined
           }
-          onOpenJourney={(originPlaceId, destinationPlaceId, mode) => {
-            void onOpenJourney(originPlaceId, destinationPlaceId, mode);
-          }}
           onOpenIncomplete={(attemptId) => {
             void (async () => {
               const attempt = await workspace.getAttempt(attemptId);
@@ -2047,15 +2090,7 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           onRestoreIncomplete={(attemptId) => {
             void performRestoreIncomplete(attemptId);
           }}
-          onOpenPlaces={() => {
-            void onOpenPlaces();
-          }}
-          onOpenSettings={() => {
-            setError(null);
-            setBackupNotice(null);
-            setPendingRestore(null);
-            setScreen({ kind: 'settings' });
-          }}
+          onOpenSettings={openSettingsRoot}
           onRecordPathVariant={() => {
             void onRecordNewRoute();
           }}
@@ -2085,12 +2120,26 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           }}
         />
       ) : null}
+      {screen.kind === 'journeys' ? (
+        <JourneysScreen
+          journeys={journeys}
+          canStartNewRecording={canStartNewRecording}
+          busy={busy}
+          error={error}
+          onOpenJourney={(originPlaceId, destinationPlaceId, mode) => {
+            void onOpenJourney(originPlaceId, destinationPlaceId, mode);
+          }}
+          onRecordPathVariant={() => {
+            void onRecordNewRoute();
+          }}
+        />
+      ) : null}
       {screen.kind === 'places' ? (
         <PlacesScreen
           places={places}
           busy={busy}
           error={error}
-          onBack={leaveToHome}
+          onBack={leavePlacesToSettings}
           onCreate={() => {
             void onOpenPlaceEditor(null);
           }}
@@ -2149,7 +2198,7 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           error={error}
           notice={backupNotice}
           restorePreview={pendingRestore}
-          onBack={leaveToHome}
+          onOpenPlaces={onOpenPlaces}
           onChangeMode={(mode) => {
             void (async () => {
               await workspace.setActiveTransportationMode(mode);
@@ -2215,7 +2264,7 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           hotspots={journeyHotspotsViewFor(journeyHotspots, screen.pool)}
           busy={busy}
           error={error}
-          onBack={leaveToHome}
+          onBack={leaveJourneyToJourneys}
           onHistory={() => {
             void onOpenHistory();
           }}
@@ -2234,7 +2283,7 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           }}
         />
         ) : (
-          <JourneyLoadingShell onBack={leaveToHome} error={error} />
+          <JourneyLoadingShell onBack={leaveJourneyToJourneys} error={error} />
         )
       ) : null}
       {screen.kind === 'checkpoints' && workspace.segments && workspace.segmentRecalculation && originPlace && destinationPlace ? (
@@ -2402,6 +2451,8 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           }}
         />
       ) : null}
+      </View>
+      {tabBarTab ? <BottomTabBar activeTab={tabBarTab} onSelect={onSelectTab} disabled={busy} /> : null}
     </View>
   );
 }

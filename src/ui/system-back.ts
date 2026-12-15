@@ -2,6 +2,7 @@ export type AppScreenKind =
   | 'loading'
   | 'init-error'
   | 'home'
+  | 'journeys'
   | 'recording'
   | 'review'
   | 'places'
@@ -19,6 +20,8 @@ export type AppScreenKind =
 export type SystemBackAction =
   | 'none'
   | 'leaveToHome'
+  | 'leavePlacesToSettings'
+  | 'leaveJourneyToJourneys'
   | 'cancelRecording'
   | 'leavePlaceEditor'
   | 'leaveDetailToJourney'
@@ -31,6 +34,8 @@ export type SystemBackAction =
 
 export type SystemBackActions = {
   leaveToHome: () => void;
+  leavePlacesToSettings: () => void;
+  leaveJourneyToJourneys: () => void;
   cancelRecording: () => void;
   leavePlaceEditor: () => void;
   leaveDetailToJourney: () => void;
@@ -52,11 +57,15 @@ export function systemBackAction(kind: AppScreenKind): SystemBackAction {
     case 'init-error':
     case 'home':
       return 'none';
-    case 'places':
+    // Non-Start tab roots return to Start; Start (home) is the only root that exits the app.
+    case 'journeys':
     case 'settings':
-    case 'journey':
     case 'review':
       return 'leaveToHome';
+    case 'places':
+      return 'leavePlacesToSettings';
+    case 'journey':
+      return 'leaveJourneyToJourneys';
     case 'place-editor':
       return 'leavePlaceEditor';
     case 'detail':

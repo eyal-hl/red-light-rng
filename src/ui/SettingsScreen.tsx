@@ -21,7 +21,8 @@ type SettingsScreenProps = {
   error: string | null;
   notice?: string | null;
   restorePreview?: RestorePreviewView | null;
-  onBack: () => void;
+  /** Opens the Places area (places, radii, recalculation). */
+  onOpenPlaces: () => void;
   onChangeMode: (mode: TransportationMode) => void;
   onExportBackup?: () => void;
   onChooseRestoreFile?: () => void;
@@ -39,7 +40,7 @@ export function SettingsScreen({
   error,
   notice = null,
   restorePreview = null,
-  onBack,
+  onOpenPlaces,
   onChangeMode,
   onExportBackup,
   onChooseRestoreFile,
@@ -50,14 +51,25 @@ export function SettingsScreen({
   return (
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.content}>
-        <Pressable accessibilityRole="button" onPress={onBack}>
-          <Text style={styles.kicker}>← HOME</Text>
-        </Pressable>
+        <Text style={styles.kicker}>RED LIGHT RNG</Text>
         <Text style={styles.title}>Settings</Text>
         <Text style={styles.subtitle}>
           Active transportation mode for START. Changing this does not add a chooser to the live run.
         </Text>
-        <Text style={styles.sectionLabel}>TRANSPORTATION MODE</Text>
+        <Text style={styles.sectionLabel}>PLACES</Text>
+        <Text style={styles.subtitle}>
+          Saved places, radii and history recalculation.
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          disabled={busy}
+          onPress={onOpenPlaces}
+          style={[styles.button, styles.secondaryButton, busy ? styles.disabledButton : null]}
+        >
+          <Text style={styles.buttonText}>PLACES</Text>
+        </Pressable>
+
+        <Text style={[styles.sectionLabel, { marginTop: 28 }]}>TRANSPORTATION MODE</Text>
         <View style={styles.modeRow}>
           {TRANSPORTATION_MODES.map((item) => {
             const selected = item.id === mode;

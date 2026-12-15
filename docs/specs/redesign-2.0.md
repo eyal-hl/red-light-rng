@@ -453,3 +453,15 @@ Testing approach: the node runner cannot render RN. Put every decision in a pure
 10. **Map weight**: RouteMap/AttemptLiveMap are expensive; keep `DeferredMapSlot`, mount maps only on screens that show them, and keep the active map unmounted in background (DEC-002).
 11. **`CheckpointStartPanel` has no map** though USER_FLOW says it does (doc drift). Keep as is; fix the doc in stage 6 or leave a note.
 12. The `statusDot` colours in `AttemptScreen` (`#7dcea0`, `#e0a458`, `#f07178`) are local literals not in the tokens; stage 4 replaces them with `StatusBadge`.
+
+---
+
+## 10. Stage 1 status (navigation shell) — implemented
+
+- Pure model: `src/ui/navigation-shell.ts` (tab to root-screen map, `isTabBarVisible`, `resolveTabSelection`, `isFocusedFlow`); tests in `tests/navigation-shell.test.ts` and extended `tests/system-back.test.ts`.
+- New screen kind `journeys` (Journeys tab root, `src/ui/JourneysScreen.tsx`): the journey list moved from Home unchanged, plus a RECORD PATH VARIANT action. Home (Start tab) keeps START, CheckpointStartPanel, pending/incomplete/failed-reconciliation cards and RECORD PATH VARIANT; its JOURNEYS list and PLACES/SETTINGS buttons were removed (mode line still opens Settings).
+- Settings (tab root) gained a PLACES button (Places, radii, recalculation, place editor remain reachable); its back arrow was removed. Backup/restore and mode unchanged. Stage 5 regroups.
+- `BottomTabBar` is rendered by AppRoot on `home`, `journeys`, `settings` only. All other kinds (loading, init-error, recording, review, armed/active attempt, results, attempt-detail, places, place-editor, journey, detail, editor, history, checkpoints) have no tab bar, so tab switches are impossible during armed/active. Tab bar is disabled while `busy`. Tab switches reuse `leaveToRoot` (the same cheap `refreshHome` snapshot Home back-navigation always ran); no GPS or analytics.
+- Deliberate hardware-back deviations (contextual-parent model): `journeys` and `settings` roots go to Start (as `settings` did); `places` goes to Settings (was Home); `journey` goes to the Journeys tab (was Home); the journey "missing" fallback from the list goes to Journeys. Start still exits the app; focused-flow backs (attempt = End & Inspect, result = acknowledge, recording = cancel, review = Start) unchanged. Done (`resultExitDestination`), startup/resume precedence, the single START path are untouched.
+- Insets: pre-existing screens keep their own 56px top padding; the tab bar uses stage-0 `useScreenInsets` bottom allowance. Edge-to-edge behaviour is still unverified on a device (risk 1).
+- Risks for later stages: JourneyDetail/History kickers still say `← JOURNEYS`/their own labels, now accurate; `Screen` adoption for loading/init-error was not done (left as-is, no behaviour need). Stage 3 owns restyling JourneysScreen; stage 4 owns HomeScreen content (remove now-unused `onOpenSettings` mode-line only if replaced by a mode card).

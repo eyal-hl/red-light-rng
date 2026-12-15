@@ -39,7 +39,7 @@ export function PlacesScreen({
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.content}>
         <Pressable accessibilityRole="button" onPress={onBack}>
-          <Text style={styles.kicker}>← HOME</Text>
+          <Text style={styles.kicker}>← SETTINGS</Text>
         </Pressable>
         <Text style={styles.title}>Places</Text>
         <Text style={styles.subtitle}>

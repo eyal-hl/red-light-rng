@@ -7,6 +7,9 @@ export const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.bg,
   },
+  screenBody: {
+    flex: 1,
+  },
   content: {
     paddingTop: 56,
     paddingHorizontal: 20,

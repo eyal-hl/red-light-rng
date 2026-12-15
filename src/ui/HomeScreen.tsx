@@ -3,18 +3,15 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import type { Attempt } from '../domain/attempt';
 import { incompleteAttemptLabel } from '../domain/attempt';
-import type { JourneyPoolSummary } from '../domain/journey-analysis';
 import type { Place } from '../domain/place';
 import {
   transportationModeIcon,
   transportationModeLabel,
   type TransportationMode,
 } from '../domain/route';
-import { formatElapsed } from '../domain/duration';
 import { styles } from './styles';
 
 type HomeScreenProps = {
-  journeys: JourneyPoolSummary[];
   places: Place[];
   incompleteAttempts: Attempt[];
   hiddenIncompleteAttempts: Attempt[];
@@ -27,11 +24,9 @@ type HomeScreenProps = {
   error: string | null;
   failedReconciliationAttemptId: string | null;
   onStart: () => void;
-  onOpenJourney: (originPlaceId: string, destinationPlaceId: string, mode: TransportationMode) => void;
   onOpenIncomplete: (attemptId: string) => void;
   onHideIncomplete: (attemptId: string) => void;
   onRestoreIncomplete: (attemptId: string) => void;
-  onOpenPlaces: () => void;
   onOpenSettings: () => void;
   onRecordPathVariant: () => void;
   onOpenPending: () => void;
@@ -41,7 +36,6 @@ type HomeScreenProps = {
 };
 
 export function HomeScreen({
-  journeys,
   places,
   incompleteAttempts,
   hiddenIncompleteAttempts,
@@ -54,11 +48,9 @@ export function HomeScreen({
   error,
   failedReconciliationAttemptId,
   onStart,
-  onOpenJourney,
   onOpenIncomplete,
   onHideIncomplete,
   onRestoreIncomplete,
-  onOpenPlaces,
   onOpenSettings,
   onRecordPathVariant,
   onOpenPending,
@@ -118,30 +110,6 @@ export function HomeScreen({
         )}
 
         {startPanel}
-
-        <Text style={styles.sectionLabel}>JOURNEYS</Text>
-        {journeys.length === 0 ? (
-          <Text style={styles.emptyText}>No journeys yet. Complete a START to see Home → Work history here.</Text>
-        ) : (
-          journeys.map((journey) => (
-            <Pressable
-              key={`${journey.originPlaceId}:${journey.destinationPlaceId}:${journey.transportationMode}`}
-              accessibilityRole="button"
-              onPress={() =>
-                onOpenJourney(journey.originPlaceId, journey.destinationPlaceId, journey.transportationMode)
-              }
-              style={styles.card}
-            >
-              <Text style={styles.cardTitle}>{journey.title}</Text>
-              <Text style={styles.cardMeta}>
-                {transportationModeIcon(journey.transportationMode)}{' '}
-                {transportationModeLabel(journey.transportationMode)}
-                {journey.pbTimeMs == null ? '' : ` · PB ${formatElapsed(journey.pbTimeMs)}`}
-                {` · ${journey.rankedAttemptCount} ranked`}
-              </Text>
-            </Pressable>
-          ))
-        )}
 
         {incompleteAttempts.length > 0 ? (
           <View>
@@ -215,22 +183,6 @@ export function HomeScreen({
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
         <View style={styles.actions}>
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy}
-            onPress={onOpenPlaces}
-            style={[styles.button, styles.secondaryButton, busy ? styles.disabledButton : null]}
-          >
-            <Text style={styles.buttonText}>PLACES</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy}
-            onPress={onOpenSettings}
-            style={[styles.button, styles.secondaryButton, busy ? styles.disabledButton : null]}
-          >
-            <Text style={styles.buttonText}>SETTINGS</Text>
-          </Pressable>
           <Pressable
             accessibilityRole="button"
             disabled={recordDisabled}
