@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, Text, View } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 
 import type { Attempt } from '../domain/attempt';
 import { formatElapsed } from '../domain/duration';
@@ -13,7 +13,8 @@ import {
   startCorrectionOptionSummary,
   type StartCorrectionPanelView,
 } from '../product/competitive-segments-view';
-import { styles } from './styles';
+import { Card, Row, SecondaryButton, StatusBadge } from './primitives';
+import { colors, spacing, typography } from './theme';
 
 type Props = {
   service: CompetitiveSegmentsService;
@@ -30,7 +31,8 @@ type Props = {
  * recorded outbound crossing are offered; the default stays the recorded start, so a normal run
  * needs no extra step and the section renders nothing unless a correction is possible or applied.
  * Also shown in attempt details, so a missed result-screen action can be corrected (or undone) later.
- * Loaded asynchronously: back/done never wait for it.
+ * Loaded asynchronously: back/done never wait for it. Redesign 2.0 (stage 2) restyled it as a
+ * compact secondary row on the result; preview, confirmation and interlock behaviour are unchanged.
  */
 export function StartCorrectionPanel({ service, attempt, busy, onApply, onRevert }: Props) {
   // The screen mounts this panel with a key that changes with the correction, so state never leaks.
@@ -79,68 +81,64 @@ export function StartCorrectionPanel({ service, attempt, busy, onApply, onRevert
   if (view.state === 'offer') {
     const disabled = busy || view.blockReason != null;
     return (
-      <View accessibilityLabel="Competitive start">
-        <Text style={styles.sectionLabel}>COMPETITIVE START</Text>
-        <Text style={styles.mutedText}>
-          Counted from {view.originName}
-          {view.recordedMs != null ? ` · ${formatElapsed(view.recordedMs)}` : ''}. Walked part of the way first?
-        </Text>
-        <View style={styles.actions}>
-          <Pressable
-            accessibilityRole="button"
-            disabled={disabled}
-            onPress={() => setOpen((value) => !value)}
-            style={[styles.button, styles.secondaryButton, disabled ? styles.disabledButton : null]}
-          >
-            <Text style={styles.buttonText}>{START_CORRECTION_ACTION_LABEL.toUpperCase()}</Text>
-          </Pressable>
-        </View>
-        {view.blockReason ? <Text style={styles.warningText}>{view.blockReason}</Text> : null}
+      <Card variant="outlined" accessibilityLabel="Competitive start">
+        <Row
+          label={START_CORRECTION_ACTION_LABEL}
+          detail={`Counted from ${view.originName}${view.recordedMs != null ? ` · ${formatElapsed(view.recordedMs)}` : ''}. Walked part of the way first?`}
+          trailing={<Text style={{ color: colors.textMuted, ...typography.heading }}>{open ? '⌃' : '›'}</Text>}
+          onPress={() => setOpen((value) => !value)}
+          disabled={disabled}
+          accessibilityLabel={START_CORRECTION_ACTION_LABEL}
+        />
+        {view.blockReason ? <Text style={blockStyle}>{view.blockReason}</Text> : null}
         {open && !view.blockReason
           ? view.options.map((option) => (
-              <Pressable
+              <Card
                 key={option.checkpointId}
-                accessibilityRole="button"
+                variant="raised"
                 disabled={busy}
                 onPress={() => confirmApply(option, view.originName)}
-                style={styles.splitBlock}
+                accessibilityLabel={`Started from ${option.checkpointName}, ${formatElapsed(option.suffixDurationMs)}`}
+                style={{ marginTop: spacing.sm }}
               >
-                <View style={styles.statRow}>
-                  <Text style={styles.statLabel}>Started from {option.checkpointName}</Text>
-                  <Text style={styles.statValue}>{formatElapsed(option.suffixDurationMs)}</Text>
-                </View>
-                <Text style={styles.cardMeta}>{startCorrectionOptionSummary(option, formatElapsed)}</Text>
-              </Pressable>
+                <Row
+                  label={`Started from ${option.checkpointName}`}
+                  value={formatElapsed(option.suffixDurationMs)}
+                  detail={startCorrectionOptionSummary(option, formatElapsed)}
+                />
+              </Card>
             ))
           : null}
-      </View>
+      </Card>
     );
   }
 
   const disabled = busy || view.blockReason != null;
   return (
-    <View accessibilityLabel="Competitive start">
-      <Text style={styles.sectionLabel}>COMPETITIVE START · CORRECTED</Text>
-      <Text style={view.state === 'unavailable' ? styles.warningText : styles.statusText}>
+    <Card variant="outlined" accessibilityLabel="Competitive start">
+      <View style={{ marginBottom: spacing.sm }}>
+        <StatusBadge
+          tone={view.state === 'unavailable' ? 'caution' : 'info'}
+          label={view.state === 'unavailable' ? 'Corrected start · evidence unavailable' : 'Corrected start'}
+        />
+      </View>
+      <Text style={{ color: colors.text, ...typography.body }}>
         {view.state === 'unavailable'
           ? `Correction evidence unavailable. ${view.message ?? ''}`.trim()
           : `Started from ${view.checkpointName}${view.competitiveMs != null ? ` · ${formatElapsed(view.competitiveMs)}` : ''}`}
       </Text>
-      <Text style={styles.mutedText}>
+      <Text style={{ color: colors.textMuted, ...typography.caption, marginTop: spacing.xs, marginBottom: spacing.md }}>
         Recorded start: {view.originName}
         {view.recordedMs != null ? ` · ${formatElapsed(view.recordedMs)}` : ''}. The recorded GPS and official time are kept.
       </Text>
-      <View style={styles.actions}>
-        <Pressable
-          accessibilityRole="button"
-          disabled={disabled}
-          onPress={confirmRevert}
-          style={[styles.button, styles.secondaryButton, disabled ? styles.disabledButton : null]}
-        >
-          <Text style={styles.buttonText}>{START_CORRECTION_REVERT_LABEL.toUpperCase()}</Text>
-        </Pressable>
-      </View>
-      {view.blockReason ? <Text style={styles.warningText}>{view.blockReason}</Text> : null}
-    </View>
+      <SecondaryButton label={START_CORRECTION_REVERT_LABEL} onPress={confirmRevert} disabled={disabled} />
+      {view.blockReason ? <Text style={blockStyle}>{view.blockReason}</Text> : null}
+    </Card>
   );
 }
+
+const blockStyle = {
+  color: colors.caution,
+  ...typography.caption,
+  marginTop: spacing.sm,
+} as const;

@@ -69,6 +69,8 @@ type ScreenProps = {
   contentStyle?: StyleProp<ViewStyle>;
   /** Forwarded to the ScrollView so forms keep focused fields visible. */
   keyboardShouldPersistTaps?: 'always' | 'never' | 'handled';
+  /** Lets a child gesture (a chart scrub) lock the page scroll; default on. */
+  scrollEnabled?: boolean;
 };
 
 /** Dark full-screen container with top inset, optional sticky footer and tab bar. */
@@ -80,6 +82,7 @@ export function Screen({
   noTopInset = false,
   contentStyle,
   keyboardShouldPersistTaps = 'handled',
+  scrollEnabled = true,
 }: ScreenProps) {
   const insets = useScreenInsets();
   const bottomInset = tabBar ? 0 : insets.bottom;
@@ -87,6 +90,7 @@ export function Screen({
     <ScrollView
       style={primitiveStyles.flex}
       nestedScrollEnabled
+      scrollEnabled={scrollEnabled}
       keyboardShouldPersistTaps={keyboardShouldPersistTaps}
       contentContainerStyle={[
         primitiveStyles.screenContent,

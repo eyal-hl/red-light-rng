@@ -9,7 +9,8 @@ import {
   POTENTIAL_CONFIG_CHANGED_MESSAGE,
   POTENTIAL_RECORD_DISCLAIMER,
 } from '../product/competitive-segments-view';
-import { styles } from './styles';
+import { Card, Row, StatusBadge } from './primitives';
+import { colors, spacing, typography } from './theme';
 
 type Props = {
   service: CompetitiveSegmentsService;
@@ -19,7 +20,9 @@ type Props = {
 /**
  * Hypothetical "potential full-route record" of a completed checkpoint-start run (#81), shown next
  * to the actual full-route PB. Loaded asynchronously and display-only: nothing is saved, ranked or
- * counted. Renders nothing for full runs and for runs without a completed partial result.
+ * counted. Renders nothing for full runs and for runs without a completed partial result. On the
+ * redesigned result it is a visually distinct secondary card (outlined, info-toned Hypothetical
+ * badge) so it is never mistaken for the official hero time.
  */
 export function PotentialRecordPanel({ service, attempt }: Props) {
   // The screen mounts this panel with `key={attempt.id}`, so state never leaks between attempts.
@@ -42,37 +45,52 @@ export function PotentialRecordPanel({ service, attempt }: Props) {
   }, [service, attempt.id]);
 
   if (failed) {
-    return <Text style={styles.mutedText}>The potential record could not be calculated.</Text>;
+    return <Text style={noteStyle}>The potential record could not be calculated.</Text>;
   }
   if (!view || view.state === 'not_applicable') {
     return null;
   }
   if (view.state === 'config_changed') {
     return (
-      <View accessibilityLabel="Potential full-route record">
-        <Text style={styles.sectionLabel}>POTENTIAL FULL-ROUTE RECORD</Text>
-        <Text style={styles.mutedText}>{POTENTIAL_CONFIG_CHANGED_MESSAGE}</Text>
-      </View>
+      <Card variant="outlined" accessibilityLabel="Potential full-route record">
+        <View style={headerStyle}>
+          <Text style={titleStyle}>Potential full-route record</Text>
+          <StatusBadge tone="info" label="Hypothetical" />
+        </View>
+        <Text style={noteStyle}>{POTENTIAL_CONFIG_CHANGED_MESSAGE}</Text>
+      </Card>
     );
   }
   const described = describePotentialRecord(view.result, view.checkpointName, formatElapsed);
   return (
-    <View accessibilityLabel="Potential full-route record">
-      <Text style={styles.sectionLabel}>POTENTIAL FULL-ROUTE RECORD · HYPOTHETICAL</Text>
-      <Text style={styles.statusText}>{described.pbLine}</Text>
-      <Text style={styles.mutedText}>{described.sampleLine}</Text>
+    <Card variant="outlined" accessibilityLabel="Potential full-route record">
+      <View style={headerStyle}>
+        <Text style={titleStyle}>Potential full-route record</Text>
+        <StatusBadge tone="info" label="Hypothetical" />
+      </View>
+      <Text style={{ color: colors.textSoft, ...typography.body }}>{described.pbLine}</Text>
+      <Text style={noteStyle}>{described.sampleLine}</Text>
       {described.rows.map((row) => (
-        <View key={row.kind} style={styles.splitBlock}>
-          <View style={styles.statRow}>
-            <Text style={styles.statLabel}>{row.title}</Text>
-            <Text style={styles.statValue}>{row.totalMs == null ? '—' : formatElapsed(row.totalMs)}</Text>
-          </View>
-          <Text style={row.tone === 'record' ? styles.statusText : row.tone === 'unavailable' ? styles.mutedText : styles.cardMeta}>
-            {row.detail}
-          </Text>
-        </View>
+        <Row
+          key={row.kind}
+          label={row.title}
+          value={row.totalMs == null ? '—' : formatElapsed(row.totalMs)}
+          valueTone={row.tone === 'record' ? 'success' : undefined}
+          detail={row.detail}
+          separator
+        />
       ))}
-      <Text style={styles.mutedText}>{POTENTIAL_RECORD_DISCLAIMER}</Text>
-    </View>
+      <Text style={noteStyle}>{POTENTIAL_RECORD_DISCLAIMER}</Text>
+    </Card>
   );
 }
+
+const headerStyle = {
+  flexDirection: 'row',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: spacing.sm,
+  marginBottom: spacing.sm,
+} as const;
+const titleStyle = { color: colors.text, ...typography.bodyStrong, flex: 1 } as const;
+const noteStyle = { color: colors.textMuted, ...typography.caption, marginTop: spacing.xs } as const;

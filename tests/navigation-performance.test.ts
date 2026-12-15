@@ -398,7 +398,7 @@ describe('navigation performance and derivation reuse', () => {
 
   it('paints journey/result shells before secondary map/debug work and keeps the DB executor a singleton', () => {
     const appRoot = readFileSync('src/ui/AppRoot.tsx', 'utf8');
-    const resultScreen = readFileSync('src/ui/AttemptResultScreen.tsx', 'utf8');
+    const resultScreen = ['ResultFlow', 'ResultScreen', 'AnalysisScreen', 'DiagnosticsScreen'].map((name) => readFileSync(`src/ui/${name}.tsx`, 'utf8')).join('\n');
     const journeyScreen = readFileSync('src/ui/JourneyDetailScreen.tsx', 'utf8');
     const database = readFileSync('src/persistence/database.ts', 'utf8');
     const workspace = readFileSync('src/product/route-workspace.ts', 'utf8');

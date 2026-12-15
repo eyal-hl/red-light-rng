@@ -5,65 +5,52 @@ import { describe, it } from 'node:test';
 import { OPENFREEMAP_LIBERTY_TEXT_FONT } from '../src/map/openfreemap-style';
 
 describe('attempt result wait map', () => {
-  it('scrolls header, map, and ghost chart as one attempt-result page', () => {
-    const source = readFileSync('src/ui/AttemptResultScreen.tsx', 'utf8');
+  it('moves the map, ghost chart and breakdown blocks to the Analysis page and keeps them off the daily result', () => {
+    const source = readFileSync('src/ui/AnalysisScreen.tsx', 'utf8');
+    const result = readFileSync('src/ui/ResultScreen.tsx', 'utf8');
     const mapIndex = source.indexOf('<RouteMap');
-    const headerIndex = source.indexOf('styles.attemptResultHeader');
     const chartIndex = source.indexOf('<GhostDeltaChart');
-    const scrollStart = source.indexOf('<ScrollView');
-    const scrollEnd = source.lastIndexOf('</ScrollView>');
-    assert.ok(mapIndex >= 0, 'AttemptResultScreen must render RouteMap');
-    assert.ok(headerIndex >= 0, 'AttemptResultScreen must render the competitive header');
-    assert.ok(chartIndex >= 0, 'AttemptResultScreen must render GhostDeltaChart');
-    assert.ok(scrollStart >= 0);
-    assert.ok(
-      headerIndex > scrollStart && headerIndex < scrollEnd,
-      'competitive header must scroll with the rest of attempt detail',
-    );
-    assert.ok(
-      mapIndex > scrollStart && mapIndex < scrollEnd,
-      'RouteMap must scroll with the rest of attempt detail instead of pinning a nested results viewport',
-    );
-    assert.ok(
-      chartIndex > scrollStart && chartIndex < scrollEnd,
-      'GhostDeltaChart must scroll with the rest of attempt detail',
-    );
-    assert.ok(headerIndex < mapIndex && mapIndex < chartIndex, 'header, map, and chart must stay in page order');
-    const waitingIndex = source.indexOf('<WaitingVsPbBlock');
     const explanationIndex = source.indexOf('<ResultExplanationBlock');
-    assert.ok(waitingIndex >= 0, 'AttemptResultScreen must render WaitingVsPbBlock');
-    assert.ok(explanationIndex >= 0, 'AttemptResultScreen must render ResultExplanationBlock');
+    const movementIndex = source.indexOf('<MovementBreakdownBlock');
+    const waitingIndex = source.indexOf('<WaitingVsPbBlock');
+    const screenStart = source.indexOf('<Screen ');
+    const screenEnd = source.lastIndexOf('</Screen>');
+    assert.ok(mapIndex >= 0, 'AnalysisScreen must render RouteMap');
+    assert.ok(chartIndex >= 0, 'AnalysisScreen must render GhostDeltaChart');
+    assert.ok(explanationIndex >= 0 && movementIndex >= 0 && waitingIndex >= 0);
+    for (const index of [mapIndex, chartIndex, explanationIndex, movementIndex, waitingIndex]) {
+      assert.ok(index > screenStart && index < screenEnd, 'analysis content must scroll as one page');
+    }
     assert.ok(
-      explanationIndex > headerIndex && explanationIndex < mapIndex,
-      'post-run explanation must stay secondary to the result headline and before the map',
+      mapIndex < chartIndex && chartIndex < explanationIndex && explanationIndex < movementIndex && movementIndex < waitingIndex,
+      'map, chart, explanation, movement and waiting stay in page order',
     );
-    assert.ok(
-      waitingIndex > chartIndex && waitingIndex < scrollEnd,
-      'Waiting vs PB must remain in the same scrolling page after the chart',
-    );
-    assert.match(source, /scrollEnabled=\{pageScrollEnabled\}/);
+    assert.match(source, /<Screen scrollEnabled=\{pageScrollEnabled\}>/);
     assert.match(source, /onScrubChange=\{\(active\) => setPageScrollEnabled\(!active\)\}/);
     assert.match(source, /cameraGesturesEnabled=\{false\}/);
-    assert.match(source, /nestedScrollEnabled/);
+    // The daily result never mounts the heavy analysis or any diagnostic value.
+    assert.doesNotMatch(result, /RouteMap|GhostDeltaChart|PlaceDebugPanel|DebugTracePanel|WaitingVsPbBlock|MovementBreakdownBlock/);
+    assert.doesNotMatch(result, /rawSampleCount|rejectedPoorAccuracy|reconstructedStartAtMs|endReason/);
   });
 
   it('links wait list rows and map markers in both directions without mutating attempt data', () => {
-    const source = readFileSync('src/ui/AttemptResultScreen.tsx', 'utf8');
+    const source = readFileSync('src/ui/AnalysisScreen.tsx', 'utf8');
     assert.match(source, /onSelectWait=\{selectWait\}/);
     assert.match(source, /onWaitMarkerPress/);
     assert.match(source, /waitEventIdNearPoint/);
     assert.match(source, /waitComparisonLocationIdNearPoint/);
     assert.match(source, /selectedWaitId=\{selectedWaitId\}/);
-    assert.match(source, /WAITING VS PB/);
     assert.match(source, /WaitingVsPbBlock/);
     assert.match(source, /ResultExplanationBlock/);
-    assert.match(source, /WHERE TIME WENT/);
     assert.match(source, /GhostDeltaChart/);
     assert.match(source, /previewPoint=\{ghostMapPoint\}/);
     assert.match(source, /waitMarkers=\{waitMarkers\}/);
     assert.match(source, /setGhostSelection\(null\)/);
     assert.match(source, /pointAtProgress/);
-    assert.doesNotMatch(source, /workspace\.|acknowledgeAttemptResult|saveAttempt/);
+    const blocks = readFileSync('src/ui/AnalysisBlocks.tsx', 'utf8');
+    assert.match(blocks, /WAITING VS PB/);
+    assert.match(blocks, /WHERE TIME WENT/);
+    assert.doesNotMatch(source + blocks, /workspace\.|acknowledgeAttemptResult|saveAttempt/);
     assert.doesNotMatch(source, /elapsedOnIncreasingFlanks|knotsNearProgress/);
   });
 
@@ -159,16 +146,16 @@ describe('attempt result wait map', () => {
     assert.match(waitStyle, /zIndex: 2/);
   });
 
-  it('keeps the ghost chart inside the page ScrollView and scrubs via shared helpers', () => {
-    const screen = readFileSync('src/ui/AttemptResultScreen.tsx', 'utf8');
+  it('keeps the ghost chart inside the analysis page and scrubs via shared helpers', () => {
+    const screen = readFileSync('src/ui/AnalysisScreen.tsx', 'utf8');
     const chart = readFileSync('src/ui/GhostDeltaChart.tsx', 'utf8');
     const chartIndex = screen.indexOf('<GhostDeltaChart');
-    const scrollStart = screen.indexOf('<ScrollView');
-    const scrollEnd = screen.lastIndexOf('</ScrollView>');
-    assert.ok(chartIndex >= 0, 'AttemptResultScreen must render GhostDeltaChart');
+    const screenStart = screen.indexOf('<Screen ');
+    const screenEnd = screen.lastIndexOf('</Screen>');
+    assert.ok(chartIndex >= 0, 'AnalysisScreen must render GhostDeltaChart');
     assert.ok(
-      chartIndex > scrollStart && chartIndex < scrollEnd,
-      'GhostDeltaChart must live in the page ScrollView so results are not trapped in a tiny nested pane',
+      chartIndex > screenStart && chartIndex < screenEnd,
+      'GhostDeltaChart must live in the page scroll so results are not trapped in a tiny nested pane',
     );
     assert.match(chart, /prepareGhostChartSeries/);
     assert.match(chart, /selectGhostChartPoint/);

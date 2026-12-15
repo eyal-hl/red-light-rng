@@ -15,7 +15,7 @@ import { fullAttempt, T0 } from './helpers/segments';
 
 const read = (path: string) => readFileSync(path, 'utf8');
 const panel = read('src/ui/StartCorrectionPanel.tsx');
-const result = read('src/ui/AttemptResultScreen.tsx');
+const result = read('src/ui/ResultScreen.tsx');
 const app = read('src/ui/AppRoot.tsx');
 const history = read('src/ui/HistoryScreen.tsx');
 
@@ -89,20 +89,21 @@ describe('start correction UI wiring (#81)', () => {
   });
 
   it('both the just-finished result and attempt details host the same handlers, so a missed action can be fixed later', () => {
-    const resultScreen = app.slice(app.indexOf("screen.kind === 'attempt-result' && attemptResult"));
-    const detailScreen = app.slice(app.indexOf("screen.kind === 'attempt-detail' && attemptResult"));
-    for (const block of [resultScreen.slice(0, resultScreen.indexOf("screen.kind === 'history'")), detailScreen.slice(0, detailScreen.indexOf("screen.kind === 'editor'"))]) {
-      assert.match(block, /onApplyStartCorrection=\{onApplyStartCorrection\}/);
-      assert.match(block, /onRevertStartCorrection=\{onRevertStartCorrection\}/);
-    }
+    // One ResultFlow hosts both the just-finished result and the history detail (redesign 2.0 stage 2).
+    const start = app.indexOf("(screen.kind === 'attempt-result' || screen.kind === 'attempt-detail') && attemptResult");
+    assert.ok(start >= 0);
+    const block = app.slice(start, app.indexOf("screen.kind === 'history'", start));
+    assert.match(block, /onApplyStartCorrection=\{onApplyStartCorrection\}/);
+    assert.match(block, /onRevertStartCorrection=\{onRevertStartCorrection\}/);
+    assert.match(block, /doneLabel=\{screen\.kind === 'attempt-detail' \? 'BACK' : 'DONE'\}/);
   });
 
   it('the panel renders nothing unless a correction is possible or applied, and loads asynchronously', () => {
     assert.match(panel, /\.loadStartCorrection\(attempt\.id\)/);
     assert.match(panel, /useEffect\(/);
     assert.match(panel, /failed \|\| !view \|\| view\.state === 'hidden'\) \{\s*return null;/);
-    assert.match(panel, /START_CORRECTION_ACTION_LABEL\.toUpperCase\(\)/);
-    assert.match(panel, /START_CORRECTION_REVERT_LABEL\.toUpperCase\(\)/);
+    assert.match(panel, /label=\{START_CORRECTION_ACTION_LABEL\}/);
+    assert.match(panel, /label=\{START_CORRECTION_REVERT_LABEL\}/);
   });
 
   it('applying asks for confirmation first, and the default path needs no extra step', () => {
@@ -118,7 +119,7 @@ describe('start correction UI wiring (#81)', () => {
 
   it('interlock reasons disable the controls and are shown', () => {
     assert.match(panel, /busy \|\| view\.blockReason != null/);
-    assert.match(panel, /view\.blockReason \? <Text style=\{styles\.warningText\}>\{view\.blockReason\}<\/Text> : null/);
+    assert.match(panel, /view\.blockReason \? <Text style=\{blockStyle\}>\{view\.blockReason\}<\/Text> : null/);
   });
 
   it('shows the unavailable evidence state with a revert, never a silent full classification', () => {

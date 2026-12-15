@@ -52,6 +52,12 @@ function recordActions(): { calls: SystemBackAction[]; actions: SystemBackAction
       leaveCheckpointsToJourney: () => {
         calls.push('leaveCheckpointsToJourney');
       },
+      leaveAnalysisToResult: () => {
+        calls.push('leaveAnalysisToResult');
+      },
+      leaveDiagnosticsToAnalysis: () => {
+        calls.push('leaveDiagnosticsToAnalysis');
+      },
     },
   };
 }
@@ -173,5 +179,55 @@ describe('system back policy', () => {
     assert.match(review, /onPress=\{onBack\}/);
     assert.match(detail, /onPress=\{onBack\}/);
     assert.match(editor, /onPress=\{onCancel\}/);
+  });
+
+  it('pops analysis and diagnostics one level at a time, in history context too, without acknowledging or leaving history', () => {
+    for (const kind of ['attempt-result', 'attempt-detail'] as const) {
+      assert.equal(systemBackAction(kind, 'analysis'), 'leaveAnalysisToResult');
+      assert.equal(systemBackAction(kind, 'diagnostics'), 'leaveDiagnosticsToAnalysis');
+      const analysis = recordActions();
+      assert.equal(handleSystemBack(kind, analysis.actions, 'analysis'), true);
+      assert.deepEqual(analysis.calls, ['leaveAnalysisToResult']);
+      const diagnostics = recordActions();
+      assert.equal(handleSystemBack(kind, diagnostics.actions, 'diagnostics'), true);
+      assert.deepEqual(diagnostics.calls, ['leaveDiagnosticsToAnalysis']);
+    }
+    // The default result views keep their exact previous semantics.
+    assert.equal(systemBackAction('attempt-result'), 'acknowledgeAttemptResult');
+    assert.equal(systemBackAction('attempt-result', null), 'acknowledgeAttemptResult');
+    assert.equal(systemBackAction('attempt-detail', undefined), 'leaveAttemptDetailToHistory');
+    // A sub-view means nothing outside a result.
+    assert.equal(systemBackAction('home', 'analysis'), 'none');
+    assert.equal(systemBackAction('journey', 'diagnostics'), 'leaveJourneyToJourneys');
+    assert.equal(systemBackAction('attempt', 'analysis'), 'inspectAttempt');
+  });
+
+  it('wires analysis and diagnostics as pure navigation on the same result screen record', () => {
+    const appRoot = readFileSync('src/ui/AppRoot.tsx', 'utf8');
+    assert.match(appRoot, /view\?: ResultSubView/);
+    const setView = appRoot.slice(appRoot.indexOf('const setResultView'), appRoot.indexOf('const onOpenCheckpoints'));
+    assert.match(setView, /const next: AppScreen = \{ \.\.\.current, view \}/);
+    assert.doesNotMatch(setView, /acknowledge|loadJourney|showAttemptResult|workspace\.|setAttemptResult/);
+    assert.match(appRoot, /handleSystemBack\(screen\.kind, \{/);
+    assert.match(appRoot, /\}, resultSubView\),/);
+    assert.match(appRoot, /onViewAnalysis=\{openResultAnalysis\}/);
+    assert.match(appRoot, /onViewDiagnostics=\{openResultDiagnostics\}/);
+    // Done on the just-finished result still acknowledges; in history context it is the proper back.
+    assert.match(appRoot, /if \(screen\.kind === 'attempt-detail'\) \{\s*void onBackFromHistoryDetail\(\);\s*\} else \{\s*void onAcknowledgeAttempt\(\);/);
+  });
+
+  it('Done/Back and the analysis back controls are never disabled by analytics or busy state', () => {
+    const result = readFileSync('src/ui/ResultScreen.tsx', 'utf8');
+    const done = result.slice(result.indexOf('<PrimaryButton'), result.indexOf('/>', result.indexOf('<PrimaryButton')));
+    assert.match(done, /onPress=\{onDone\}/);
+    assert.doesNotMatch(done, /disabled/);
+    for (const file of ['AnalysisScreen', 'DiagnosticsScreen']) {
+      const source = readFileSync(`src/ui/${file}.tsx`, 'utf8');
+      assert.match(source, /onBack=\{(onBack|onBackToResult)\}/);
+      assert.doesNotMatch(source, /onBack[^}]*disabled|disabled[^}]*onBack/);
+    }
+    const primitives = readFileSync('src/ui/primitives.tsx', 'utf8');
+    const header = primitives.slice(primitives.indexOf('export function ScreenHeader'), primitives.indexOf('// Card / Row'));
+    assert.doesNotMatch(header, /disabled/);
   });
 });

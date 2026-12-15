@@ -323,7 +323,7 @@ describe('attempt result secondary load', () => {
 
   it('wires AppRoot to paint the result shell before independent debug inspection', () => {
     const appRoot = readFileSync('src/ui/AppRoot.tsx', 'utf8');
-    const resultScreen = readFileSync('src/ui/AttemptResultScreen.tsx', 'utf8');
+    const resultScreen = ['ResultFlow', 'ResultScreen', 'AnalysisScreen', 'DiagnosticsScreen'].map((name) => readFileSync(`src/ui/${name}.tsx`, 'utf8')).join('\n');
     const showAttemptResult = appRoot.slice(
       appRoot.indexOf('const showAttemptResult'),
       appRoot.indexOf('const applyStartupSnapshot'),
@@ -373,11 +373,11 @@ describe('attempt result secondary load', () => {
     assert.match(resultScreen, /pathAnalyticsPending \?/);
     assert.match(resultScreen, /PATH_ANALYTICS_UNAVAILABLE_MESSAGE/);
     assert.match(resultScreen, /pathAnalyticsUnavailable \|\| journey\?\.pathUnavailable/);
-    assert.match(resultScreen, /Retry path analytics/);
+    assert.match(resultScreen, /onRetry=\{onRetryPathAnalytics\}/);
     assert.match(resultScreen, /disabled=\{busy\}/);
     assert.doesNotMatch(resultScreen, /disabled=\{[^}]*pathAnalyticsPending/);
     const doneButton = resultScreen.slice(resultScreen.indexOf('accessibilityLabel={doneLabel}'));
-    assert.doesNotMatch(doneButton.slice(0, doneButton.indexOf('</Pressable>')), /disabled=/);
+    assert.doesNotMatch(doneButton.slice(0, doneButton.indexOf('/>')), /disabled=/);
     assert.match(appRoot, /forwardAbortSignal/);
     assert.equal(PATH_ANALYTICS_INTERRUPTED_MESSAGE.includes('interrupted'), true);
   });

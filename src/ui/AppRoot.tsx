@@ -93,7 +93,7 @@ import {
 import { describeBackupError, type BackupService, type PendingRestore } from '../product/backup-service';
 import type { CombinedAttemptDebug, HomeSnapshot, LoadedJourney, RouteWorkspace } from '../product/route-workspace';
 import { sameJourneyPool } from '../domain/journey';
-import { AttemptResultScreen } from './AttemptResultScreen';
+import { ResultFlow } from './ResultFlow';
 import { EMPTY_ATTEMPT_LIVE_MAP, type AttemptLiveMapData } from '../domain/attempt-live-map';
 import { AttemptScreen } from './AttemptScreen';
 import { CourseEditorScreen } from './CourseEditorScreen';
@@ -112,7 +112,7 @@ import { RouteDetailScreen } from './RouteDetailScreen';
 import { SettingsScreen } from './SettingsScreen';
 import { styles } from './styles';
 import { resolveAttemptDisplayRoute } from './attempt-display-route';
-import { handleSystemBack, type AppScreenKind } from './system-back';
+import { handleSystemBack, type AppScreenKind, type ResultSubView } from './system-back';
 import { CheckpointsScreen } from './CheckpointsScreen';
 import { CheckpointStartPanel } from './CheckpointStartPanel';
 import type { PartialRunRow } from '../product/competitive-segments-view';
@@ -134,13 +134,14 @@ const LOCATING_ZONE: PlaceStartZoneStatus = {
 };
 
 type AppScreen =
-  | { kind: Exclude<AppScreenKind, 'review' | 'detail' | 'editor' | 'history' | 'attempt-detail' | 'journey' | 'place-editor' | 'checkpoints'> }
+  | { kind: Exclude<AppScreenKind, 'review' | 'detail' | 'editor' | 'history' | 'attempt-result' | 'attempt-detail' | 'journey' | 'place-editor' | 'checkpoints'> }
+  | { kind: 'attempt-result'; view?: ResultSubView }
   | { kind: 'review'; sessionId: string }
   | { kind: 'journey'; pool: JourneyPoolId }
   | { kind: 'detail'; routeId: string }
   | { kind: 'editor'; routeId: string }
   | { kind: 'history'; pool: JourneyPoolId }
-  | { kind: 'attempt-detail'; pool: JourneyPoolId; attemptId: string; returnTo?: 'journey'; segmentKey?: string }
+  | { kind: 'attempt-detail'; pool: JourneyPoolId; attemptId: string; returnTo?: 'journey'; segmentKey?: string; view?: ResultSubView }
   | { kind: 'checkpoints'; pool: JourneyPoolId }
   | { kind: 'place-editor'; placeId: string | null };
 
@@ -1487,6 +1488,26 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
     void loadJourney(pool);
   }, [loadJourney, screen]);
 
+  /**
+   * Result sub-views (redesign 2.0 stage 2): Analysis and Technical diagnostics are pushed on top of
+   * the result by adding a `view` to the same screen record, so the result kind, its payload
+   * (`returnTo`, `segmentKey`, history pool) and every result-session gate stay exactly as they were.
+   * Pure navigation: no loading, no acknowledgement, no refresh.
+   */
+  const setResultView = useCallback((view: ResultSubView | undefined) => {
+    const current = screenRef.current;
+    if (current.kind !== 'attempt-result' && current.kind !== 'attempt-detail') {
+      return;
+    }
+    const next: AppScreen = { ...current, view };
+    screenRef.current = next;
+    setScreen(next);
+  }, []);
+  const openResultAnalysis = useCallback(() => setResultView('analysis'), [setResultView]);
+  const openResultDiagnostics = useCallback(() => setResultView('diagnostics'), [setResultView]);
+  const leaveAnalysisToResult = useCallback(() => setResultView(undefined), [setResultView]);
+  const leaveDiagnosticsToAnalysis = useCallback(() => setResultView('analysis'), [setResultView]);
+
   const onOpenCheckpoints = useCallback(() => {
     if (screen.kind !== 'journey' || !workspace.segments) {
       return;
@@ -1933,6 +1954,9 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
     leaveToHome();
   }, [destinationPlace, journeySummary, leaveToHome, loadJourney, originPlace, screen.kind]);
 
+  const resultSubView: ResultSubView | undefined =
+    screen.kind === 'attempt-result' || screen.kind === 'attempt-detail' ? screen.view : undefined;
+
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () =>
       handleSystemBack(screen.kind, {
@@ -1958,10 +1982,15 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           void onBackFromHistoryDetail();
         },
         leaveCheckpointsToJourney,
-      }),
+        leaveAnalysisToResult,
+        leaveDiagnosticsToAnalysis,
+      }, resultSubView),
     );
     return () => sub.remove();
   }, [
+    leaveAnalysisToResult,
+    leaveDiagnosticsToAnalysis,
+    resultSubView,
     leaveCheckpointsToJourney,
     leaveDetailToJourney,
     leaveJourneyToJourneys,
@@ -2338,8 +2367,10 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           }}
         />
       ) : null}
-      {screen.kind === 'attempt-result' && attemptResult ? (
-        <AttemptResultScreen
+      {(screen.kind === 'attempt-result' || screen.kind === 'attempt-detail') && attemptResult ? (
+        <ResultFlow
+          key={attemptResult.id}
+          view={screen.view ?? 'result'}
           title={resultTitle}
           route={selectedRoute}
           attempt={attemptResult}
@@ -2355,22 +2386,28 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           onRetryPathAnalytics={retryPathAnalytics}
           originName={placeNameById(attemptResult.originPlaceId)}
           destinationName={placeNameById(attemptResult.destinationPlaceId)}
+          doneLabel={screen.kind === 'attempt-detail' ? 'BACK' : 'DONE'}
           segments={workspace.segments}
-          deriveSegmentsIfMissing
+          deriveSegmentsIfMissing={screen.kind === 'attempt-result'}
+          initialSegmentKey={screen.kind === 'attempt-detail' ? (screen.segmentKey ?? null) : null}
           onApplyStartCorrection={onApplyStartCorrection}
           onRevertStartCorrection={onRevertStartCorrection}
+          onViewAnalysis={openResultAnalysis}
+          onViewDiagnostics={openResultDiagnostics}
+          onBackToResult={leaveAnalysisToResult}
+          onBackToAnalysis={leaveDiagnosticsToAnalysis}
           onDone={() => {
-            void onAcknowledgeAttempt();
+            if (screen.kind === 'attempt-detail') {
+              void onBackFromHistoryDetail();
+            } else {
+              void onAcknowledgeAttempt();
+            }
           }}
           onHideIncomplete={() => {
-            if (attemptResult) {
-              confirmHideIncomplete(attemptResult.id);
-            }
+            confirmHideIncomplete(attemptResult.id);
           }}
           onRestoreIncomplete={() => {
-            if (attemptResult) {
-              void performRestoreIncomplete(attemptResult.id);
-            }
+            void performRestoreIncomplete(attemptResult.id);
           }}
           onChangeMode={(mode) => {
             void onChangeResultMode(mode);
@@ -2400,42 +2437,6 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
         ) : (
           <JourneyLoadingShell onBack={onBackFromHistory} error={error} />
         )
-      ) : null}
-      {screen.kind === 'attempt-detail' && attemptResult ? (
-        <AttemptResultScreen
-          title={resultTitle}
-          route={selectedRoute}
-          attempt={attemptResult}
-          journey={journeyFocus}
-          debug={attemptDebug}
-          debugPending={debugPending}
-          pathAnalyticsPending={pathAnalyticsPending}
-          debugError={debugError}
-          pathAnalyticsError={pathAnalyticsError}
-          pathAnalyticsUnavailable={pathAnalyticsUnavailable}
-          busy={busy}
-          error={error}
-          onRetryPathAnalytics={retryPathAnalytics}
-          originName={placeNameById(attemptResult.originPlaceId)}
-          destinationName={placeNameById(attemptResult.destinationPlaceId)}
-          doneLabel="BACK"
-          segments={workspace.segments}
-          initialSegmentKey={screen.kind === 'attempt-detail' ? (screen.segmentKey ?? null) : null}
-          onApplyStartCorrection={onApplyStartCorrection}
-          onRevertStartCorrection={onRevertStartCorrection}
-          onDone={() => {
-            void onBackFromHistoryDetail();
-          }}
-          onHideIncomplete={() => {
-            confirmHideIncomplete(attemptResult.id);
-          }}
-          onRestoreIncomplete={() => {
-            void performRestoreIncomplete(attemptResult.id);
-          }}
-          onChangeMode={(mode) => {
-            void onChangeResultMode(mode);
-          }}
-        />
       ) : null}
       {screen.kind === 'editor' && courseDraft ? (
         <CourseEditorScreen

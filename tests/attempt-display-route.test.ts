@@ -38,6 +38,6 @@ describe('attempt display route', () => {
     );
     assert.match(showAttemptResult, /resolveAttemptDisplayRoute\(attempt,/);
     assert.match(onOpenHistoryAttempt, /showAttemptResult\(attempt/);
-    assert.match(appRoot, /screen\.kind === 'attempt-detail' && attemptResult[\s\S]*route=\{selectedRoute\}/);
+    assert.match(appRoot, /screen\.kind === 'attempt-detail'\) && attemptResult[\s\S]*route=\{selectedRoute\}/);
   });
 });
