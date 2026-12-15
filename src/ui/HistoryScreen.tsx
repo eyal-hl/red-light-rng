@@ -82,8 +82,10 @@ export function HistoryScreen({
   const pbMs = historyPbMs(rows, statistics);
 
   return (
-    <Screen contentStyle={{ gap: spacing.md }}>
-      <ScreenHeader title={title} subtitle="History and leaderboard" onBack={onBack} backLabel="Journey" />
+    <Screen
+      contentStyle={{ gap: spacing.md }}
+      header={<ScreenHeader title={title} subtitle="History and leaderboard" onBack={onBack} backLabel="Journey" />}
+    >
       <SegmentedControl
         accessibilityLabel="History order"
         selectedId={mode}

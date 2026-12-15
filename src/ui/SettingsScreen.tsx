@@ -65,7 +65,7 @@ export function SettingsScreen({
 }: SettingsScreenProps) {
   const counts = restorePreview?.preview.counts;
   return (
-    <Screen contentStyle={{ gap: spacing.md }}>
+    <Screen tabBarBelow contentStyle={{ gap: spacing.md }}>
       <ScreenHeader title="Settings" kicker="Red Light RNG" />
 
       <SectionHeader title={settingsGroupTitle('your-world')} />

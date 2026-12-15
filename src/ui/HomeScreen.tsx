@@ -83,7 +83,7 @@ export function HomeScreen({
   const last = lastAttemptSummary(journeys);
 
   return (
-    <Screen contentStyle={{ gap: spacing.lg }}>
+    <Screen tabBarBelow contentStyle={{ gap: spacing.lg }}>
       <ScreenHeader kicker="RED LIGHT RNG" title="Ready to go?" />
       <View style={{ gap: spacing.sm }}>
         <View style={{ flexDirection: 'row' }}>

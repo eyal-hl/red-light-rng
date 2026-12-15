@@ -1,9 +1,10 @@
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import type { AttemptDebugReport, AttemptDebugSample } from '../domain/attempt-debug';
 import { formatTimeOfDay } from '../domain/duration';
 import type { PlaceAttemptDebugReport, PlaceDebugSample } from '../domain/place-debug';
 import { PLACE_DESTINATION_ELIGIBILITY_MARGIN_METERS } from '../domain/place-timing';
+import { SecondaryButton } from './primitives';
 import { styles } from './styles';
 
 /**
@@ -146,30 +147,26 @@ export function PlaceDebugPanel({
             </Text>
           </View>
           <View style={styles.debugSampleNav}>
-            <Pressable
-              accessibilityRole="button"
+            <SecondaryButton
+              label="PREV"
+              width="inline"
               disabled={!previous}
               onPress={() => {
                 if (previous) {
                   onSelectSample(previous.sample.id);
                 }
               }}
-              style={[styles.button, styles.secondaryButton, !previous ? styles.disabledButton : null]}
-            >
-              <Text style={styles.buttonText}>PREV</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
+            />
+            <SecondaryButton
+              label="NEXT"
+              width="inline"
               disabled={!next}
               onPress={() => {
                 if (next) {
                   onSelectSample(next.sample.id);
                 }
               }}
-              style={[styles.button, styles.secondaryButton, !next ? styles.disabledButton : null]}
-            >
-              <Text style={styles.buttonText}>NEXT</Text>
-            </Pressable>
+            />
           </View>
         </View>
       ) : null}
@@ -324,30 +321,26 @@ export function DebugTracePanel({
             </Text>
           </View>
           <View style={styles.debugSampleNav}>
-            <Pressable
-              accessibilityRole="button"
+            <SecondaryButton
+              label="PREV"
+              width="inline"
               disabled={!previous}
               onPress={() => {
                 if (previous) {
                   onSelectSample(previous.sample.id);
                 }
               }}
-              style={[styles.button, styles.secondaryButton, !previous ? styles.disabledButton : null]}
-            >
-              <Text style={styles.buttonText}>PREV</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
+            />
+            <SecondaryButton
+              label="NEXT"
+              width="inline"
               disabled={!next}
               onPress={() => {
                 if (next) {
                   onSelectSample(next.sample.id);
                 }
               }}
-              style={[styles.button, styles.secondaryButton, !next ? styles.disabledButton : null]}
-            >
-              <Text style={styles.buttonText}>NEXT</Text>
-            </Pressable>
+            />
           </View>
         </View>
       ) : null}

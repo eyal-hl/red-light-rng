@@ -64,7 +64,7 @@ export function JourneysScreen({
   const recordDisabled = busy || !canStartNewRecording;
   const cards = journeyCardViews(journeys);
   return (
-    <Screen contentStyle={{ gap: spacing.md }}>
+    <Screen tabBarBelow contentStyle={{ gap: spacing.md }}>
       <ScreenHeader title="Journeys" kicker="Red Light RNG" />
       {cards.length === 0 ? (
         <EmptyState

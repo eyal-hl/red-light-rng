@@ -28,45 +28,9 @@ export const styles = StyleSheet.create({
     fontWeight: '700',
     marginBottom: 8,
   },
-  subtitle: {
-    color: colors.textSoft,
-    fontSize: 16,
-    lineHeight: 22,
-    marginBottom: 20,
-  },
-  editorHeader: {
-    paddingTop: 56,
-    paddingHorizontal: 20,
-    paddingBottom: 8,
-  },
-  editorSubtitle: {
-    color: colors.textSoft,
-    fontSize: 15,
-    lineHeight: 21,
-    marginBottom: 4,
-  },
-  editorMapPane: {
-    flex: 1,
-    minHeight: 240,
-    marginHorizontal: 20,
-    marginBottom: 8,
-  },
   editorMap: {
     flex: 1,
     minHeight: 240,
-  },
-  editorStatus: {
-    paddingHorizontal: 20,
-    paddingBottom: 4,
-  },
-  editorControls: {
-    flexGrow: 0,
-    flexShrink: 1,
-    maxHeight: 360,
-  },
-  editorControlsContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 40,
   },
   sectionLabel: {
     color: colors.textMuted,
@@ -75,19 +39,11 @@ export const styles = StyleSheet.create({
     letterSpacing: 1.1,
     marginBottom: 12,
   },
-  archivedSection: {
-    marginTop: 8,
-  },
   emptyText: {
     color: colors.textMuted,
     fontSize: 15,
     lineHeight: 22,
     marginBottom: 8,
-  },
-  statusText: {
-    color: '#e6e6e6',
-    fontSize: 16,
-    marginBottom: 6,
   },
   mutedText: {
     color: colors.textMuted,
@@ -100,13 +56,6 @@ export const styles = StyleSheet.create({
     fontSize: 14,
     marginTop: 8,
     marginBottom: 8,
-  },
-  pathAnalyticsRetry: {
-    alignSelf: 'flex-start',
-    minHeight: 36,
-    marginTop: 8,
-    marginBottom: 8,
-    paddingHorizontal: 12,
   },
   errorText: {
     color: colors.danger,
@@ -154,88 +103,6 @@ export const styles = StyleSheet.create({
     marginTop: 16,
     marginBottom: 16,
   },
-  button: {
-    minHeight: 48,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-  },
-  primaryButton: {
-    backgroundColor: colors.primaryFillLegacy,
-  },
-  secondaryButton: {
-    backgroundColor: colors.surfaceRaised,
-    borderWidth: 1,
-    borderColor: colors.separator,
-  },
-  dangerButton: {
-    backgroundColor: colors.dangerFill,
-  },
-  placeDeleteButton: {
-    marginTop: 12,
-  },
-  cardDangerAction: {
-    marginTop: 10,
-    alignSelf: 'flex-start',
-    minHeight: 32,
-    justifyContent: 'center',
-  },
-  cardDangerText: {
-    color: colors.danger,
-    fontSize: 13,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-  },
-  cardRestoreText: {
-    color: '#4fc3f7',
-    fontSize: 13,
-    fontWeight: '700',
-    letterSpacing: 0.6,
-  },
-  disabledButton: {
-    opacity: 0.45,
-  },
-  buttonText: {
-    color: '#ffffff',
-    fontSize: 16,
-    fontWeight: '700',
-    letterSpacing: 0.4,
-  },
-  input: {
-    minHeight: 48,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: colors.separator,
-    backgroundColor: colors.surface,
-    color: colors.text,
-    paddingHorizontal: 14,
-    fontSize: 16,
-    marginBottom: 16,
-  },
-  modeRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 16,
-  },
-  modeChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 8,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.separator,
-  },
-  modeChipSelected: {
-    borderColor: '#4fc3f7',
-    backgroundColor: '#163042',
-  },
-  modeChipText: {
-    color: colors.text,
-    fontSize: 14,
-    fontWeight: '600',
-  },
   statRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -254,44 +121,9 @@ export const styles = StyleSheet.create({
     height: 260,
     marginBottom: 16,
   },
-  editorMapSlot: {
-    height: 320,
-    marginBottom: 16,
-  },
   selectedCard: {
     borderWidth: 1,
     borderColor: '#4fc3f7',
-  },
-  markerAction: {
-    marginTop: 12,
-  },
-  radiusField: {
-    marginTop: 12,
-  },
-  radiusLabel: {
-    color: colors.textMuted,
-    fontSize: 14,
-    marginBottom: 8,
-  },
-  radiusInputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  radiusInput: {
-    flex: 1,
-    marginBottom: 0,
-  },
-  radiusUnit: {
-    color: colors.text,
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  recordingDot: {
-    color: colors.danger,
-    fontSize: 16,
-    fontWeight: '700',
-    marginBottom: 8,
   },
   goldText: {
     color: colors.caution,
@@ -333,79 +165,15 @@ export const styles = StyleSheet.create({
     fontSize: 14,
     marginBottom: 4,
   },
-  toggleRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 16,
-  },
   statsViewRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
     marginBottom: 16,
   },
-  toggleChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 8,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.separator,
-  },
-  toggleChipSelected: {
-    borderColor: '#4fc3f7',
-    backgroundColor: '#163042',
-  },
-  toggleChipText: {
-    color: colors.text,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  segmentedControl: {
-    flexDirection: 'row',
-    gap: 4,
-    padding: 4,
-    marginBottom: 16,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: colors.separator,
-    backgroundColor: '#121212',
-  },
-  segment: {
-    flex: 1,
-    minHeight: 48,
-    borderRadius: 7,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 8,
-  },
-  segmentSelected: {
-    borderColor: '#4fc3f7',
-    backgroundColor: '#163042',
-  },
-  segmentText: {
-    color: '#c9ced3',
-    fontSize: 14,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  segmentTextSelected: {
-    color: colors.text,
-  },
-  pbBadge: {
-    color: '#7dcea0',
-    fontSize: 13,
-    fontWeight: '700',
-    letterSpacing: 1,
-  },
   movementSection: {
     marginTop: 8,
     marginBottom: 16,
-  },
-  attemptResultHeader: {
-    paddingBottom: 8,
   },
   attemptMapPane: {
     height: 220,
@@ -418,15 +186,8 @@ export const styles = StyleSheet.create({
   ghostChartPane: {
     flexGrow: 0,
   },
-  attemptResultScroll: {
-    flex: 1,
-  },
-  attemptResultScrollContent: {
-    paddingTop: 56,
-    paddingHorizontal: 20,
-    paddingBottom: 40,
-  },
   waitRow: {
+    minHeight: 48,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -461,6 +222,7 @@ export const styles = StyleSheet.create({
     marginBottom: 8,
   },
   explanationRow: {
+    minHeight: 48,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
@@ -582,38 +344,5 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8,
     marginTop: 12,
-  },
-  endpointRow: {
-    borderLeftWidth: 4,
-    borderLeftColor: '#4caf50',
-    paddingLeft: 10,
-    paddingVertical: 6,
-    marginTop: 8,
-  },
-  endpointRowFinish: {
-    borderLeftColor: '#e53935',
-  },
-  checkpointCard: {
-    borderLeftWidth: 4,
-    borderLeftColor: '#ffb300',
-    backgroundColor: colors.surface,
-    borderRadius: 8,
-    padding: 12,
-    marginTop: 8,
-  },
-  checkpointCardSelected: {
-    backgroundColor: '#262626',
-  },
-  sourceBadge: {
-    color: colors.textSoft,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 1,
-  },
-  segmentChipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 8,
   },
 });

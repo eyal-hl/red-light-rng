@@ -56,7 +56,6 @@ Files: `src/ui/theme.ts` (pure tokens + helpers, no RN import, unit tested in `t
 | `colors.separator` | `#333333` | hairlines, outlines |
 | `colors.text` / `textSoft` / `textMuted` | `#ffffff` / `#c5c8ce` / `#9aa0a6` | primary / body copy / secondary (all AA on all three surfaces, asserted in tests) |
 | `colors.primary` + `onPrimary` | `#4ade80` + `#052e16` | primary action, success, genuine improvement; dark text ON green |
-| `colors.primaryFillLegacy` | `#2e7d4f` | fill behind WHITE text for un-migrated screens (`styles.primaryButton`); remove once no legacy screen uses it |
 | `colors.caution` + `onCaution` | `#fbbf24` + `#2b1d00` | waiting, stale, partial, caution |
 | `colors.danger` / `dangerFill` | `#f87171` / `#b42318` | failure text / destructive fill with white text |
 | `colors.info` | `#4fc3f7` | neutral accent (restore links) |
@@ -545,3 +544,73 @@ Files: `src/ui/start-presentation.ts` (pure: `startReadiness`, `lastAttemptSumma
 - **Recalculation panel moved from Places to Settings > Data** (single instance, matching wireframe 6.10). `radiiJustChanged` still nudges: Places shows a caution card ("Open recalculation in Settings", back-to-Settings navigation) and the panel in Settings shows the radii-changed copy. Risk: the running-job status is no longer visible on Places itself; place-edit interlocks are enforced by AppRoot/services as before.
 - Settings no longer has a separate PLACES section label; Places is a row. Not verified on device (layout, keyboard-safe editor with sticky footer, insets).
 
+
+---
+
+## 15. Stage 6 status (polish + integration) — implemented
+
+Presentation only. No change to tracking, timing, ranking, segment derivation, correction overlay, persistence, schema, backup format, permissions, `app.json`/app ID/signing, or dependencies.
+
+**A. Stage-2 review findings.**
+1. `result-presentation.ts`: a completed effective partial (checkpoint start or corrected full) whose `validity` is not `valid` is now `mode: 'incomplete'` with `Result pending` / `Not an official run`, no hero, no record, no potential-record panel, no share (same honest state as a non-competitive full run). A valid partial is unchanged.
+2. Never-loading states: the selector takes `segmentsAbsent` (no segment service) and `journeySettled` (the headline load is no longer pending but no journey arrived). `ResultFlow` passes `!segments` and `!pathAnalyticsPending`. Full run: `Loading comparison…` while pending, `Comparison unavailable` once settled without a journey. Partial: no segment source shows no record line (time kept); corrected without a source fails closed (`Correction evidence unavailable`) instead of `Checking the corrected start…` forever. Default (flags omitted) keeps the previous pending behaviour.
+3. Returning from Analysis: `ResultFlow` keeps `ResultScreen` mounted (`display: none`, a11y-hidden) under Analysis/Diagnostics, so the correction and potential-record panels do not refetch and the result scroll position is kept. The result screen now has an independent `Retry` for a failed segment load (partial/corrected only, because the hero depends on it) using the same reload key as the Analysis retry. Analysis selection state (selected wait, ghost scrub) still resets per Analysis visit (unchanged).
+4. `Screen` gained `header` (sticky, carries the top inset) and `tabBarBelow`. Analysis, Diagnostics and History use the sticky header so Back never scrolls away. `JourneyDetailScreen` was not changed (its hotspot scroll-to-card offsets are measured inside the scroll content).
+
+**B. Last-attempt card.** `showAttemptResult` is not side-effect free for this use: opened as `attempt-result` it passes `deriveSegmentsIfMissing`, DONE and hardware back acknowledge it, and Done exits to the journey dashboard. `openLastAttempt` therefore opens `attempt-detail` with a new `returnTo: 'home'` (pool taken from the attempt's own places and mode): BACK label, no acknowledgement, no segment derivation, Back and hardware back return to Start (`leaveToRoot('home')`, fresh snapshot). Hiding an incomplete attempt from that detail returns to Start instead of a history it never opened. Mode change and start correction re-present the attempt with the same `returnTo`.
+
+**C. Legacy screens restyled with the primitives, no behaviour change:** `CheckpointsScreen`, `SegmentRecalculationPanel`, `RouteDetailScreen`, `CourseEditorScreen` (fixed map/controls layout kept, Save/Cancel moved to a sticky footer), `ReviewScreen` (Save/Discard sticky footer), the `loading` / `init-error` / journey-loading shells in `AppRoot`, plus `JourneyWaitViewSwitch` (now `SegmentedControl`), the chips of `JourneyDelayHeat` / `JourneyDelayHotspots` / `JourneyStatisticsDashboard` (now `Chip`), and the share panel / diagnostics PREV-NEXT buttons. Added `TextField` primitive. `GhostDeltaChart` is unchanged (geometry/gesture code; its colours are chart marks). Hotspot card layout and `onLayout` scroll math are untouched. Removed `primaryFillLegacy` and every unused legacy `styles.ts` entry (about 50). `StatusBar style="light"` was already set in JS in `AppRoot`; `app.json` is untouched.
+
+**D. Integration.** Tab roots (Start, Journeys, Settings) use `Screen tabBarBelow` so the bottom allowance is not doubled with the tab bar. `confirmRestore` re-reads the places after the restore so the Settings place count is current. Restyled legacy screens use the shared top inset instead of the hard-coded 56 px. Touch targets: link-style controls on the dashboard and hotspot list, wait/explanation rows now have a 48 dp minimum. Long names wrap (rows and headers) or clamp to two lines (cards, result route name) and sit beside, not over, actions.
+
+**E.** `docs/product/USER_FLOW.md` (navigation map, Start, result, history) and the UI item in `docs/product/ARCHITECTURE.md` describe the new screens. Doc drift noted in risk 11 is fixed: the Competitive start card has no map.
+
+**F. Tests.** `tests/result-presentation.test.ts` (non-valid partial/corrected, loading vs unavailable), new `tests/stage6-integration.test.ts` (last-attempt routing and back, mounted result and segment retry, sticky headers, tab padding, StatusBar, restore refresh, legacy removal). Existing coverage reused: board selection (`journey-view.test.ts`), correction → hero refresh (`result-presentation.test.ts`, `result-screens.test.ts`), share eligibility (`share-card.test.ts`, presentation share field), nav/back (`system-back.test.ts`, `navigation-shell.test.ts`). Source-grep tests retargeted (kept intent): `attempt-result-map.test.ts`, `result-screens.test.ts`, `system-back.test.ts` (`<Screen … header={`, `ScreenHeader onBack`), `ui-theme.test.ts` (legacy fill assertion removed with the token).
+
+### 15.1 Final old → new feature-parity checklist
+
+Evidence is source or unit-test level. Rendered/device behaviour is not claimed (see 15.2).
+
+| Old capability | New home | Evidence |
+|---|---|---|
+| START (single path), disabled rules | Start tab, `PrimaryButton size="large"` | `HomeScreen.tsx`; `tests/navigation-shell.test.ts`, `tests/elapsed-and-start.test.ts` (exactly one START) |
+| Mode selection | Start mode card and Settings chips (same persistence) | `HomeScreen.tsx`, `SettingsScreen.tsx`, `settings-groups.test.ts` |
+| Competitive start / START AT / suggestion | Start "Competitive start" card | `CheckpointStartPanel.tsx`, `competitive-segments-ui.test.ts` |
+| Pending recording / incomplete / hidden / failed reconciliation | Start attention cards (HIDE/RESTORE + Alert kept) | `HomeScreen.tsx`, `incomplete-hide.test.ts` |
+| Journey list | Journeys tab | `JourneysScreen.tsx`, `journey-view.test.ts` |
+| RECORD PATH VARIANT | Journeys tab and dashboard Route variants | `navigation-shell.test.ts` |
+| Places, place editor, radii | Settings > Places | `PlacesScreen.tsx`, `PlaceEditorScreen.tsx`, `place-radii-product.test.ts` |
+| Recalculate history | Settings > Data | `HistoryRecalculationPanel.tsx`, `history-recalculation.test.ts` |
+| Backup export / restore | Settings > Data (+ place-count refresh) | `SettingsScreen.tsx`, `stage6-integration.test.ts` |
+| Armed screen (GPS/zone status, map, End & Inspect, Cancel) | `AttemptScreen` armed, sticky footer | `AttemptScreen.tsx`, `system-back.test.ts` |
+| Active screen (DEC-002 passive map, elapsed) | `AttemptScreen` active + foreground ticker | `elapsed-and-start.test.ts`, `attempt-live-map.test.ts` |
+| Recording / Review | restyled, Save/Discard sticky | `RecordingScreen.tsx`, `ReviewScreen.tsx`, `system-back.test.ts` |
+| Result time, PB/rank/delta, partial/corrected hero | `ResultScreen` | `result-presentation.test.ts` |
+| Non-valid partial, DNF/DNS, pending states | honest status, no time | `result-presentation.test.ts` (stage 6 block) |
+| Change / revert competitive start | `StartCorrectionPanel` on result and detail | `start-correction-ui.test.ts`, `result-screens.test.ts` |
+| Potential full-route record | `PotentialRecordPanel` | `potential-record.test.ts` |
+| Share (#84) | sticky Share when eligible | `share-card.test.ts`, `result-screens.test.ts` |
+| Hide / Restore incomplete | result secondary actions | `incomplete-hide.test.ts` |
+| Mode change on a result | result chips | `result-screens.test.ts` |
+| Segment times, splits, GOLD, Sum of Best | Analysis | `AnalysisScreen.tsx`, `result-screens.test.ts` |
+| Map, ghost chart, movement, waiting | Analysis | `attempt-result-map.test.ts` |
+| Debug panels and trace samples | Technical diagnostics | `DiagnosticsScreen.tsx`, `result-screens.test.ts` |
+| Done / Back, hardware back | footer; `system-back.ts` | `system-back.test.ts`, `stage6-integration.test.ts` |
+| Journey dashboard board selector, hero, leaderboard preview | `JourneyDetailScreen` | `journey-view.test.ts` |
+| History modes, filters, partial runs, open exact attempt | `HistoryScreen` | `journey-ranked-history.test.ts`, `journey-view.test.ts` |
+| Route analytics (wait switch, heat, recurring waits, variants) | dashboard sections | `journey-wait-view.test.ts`, `delay-hotspots-workspace.test.ts`, `journey-path-variant-map.test.ts` |
+| Checkpoints & segments editor, Recalculate segments | `CheckpointsScreen`, `SegmentRecalculationPanel` | `competitive-segments-ui.test.ts` |
+| Path variant detail, course editor | `RouteDetailScreen`, `CourseEditorScreen` | `course-editor-map.test.ts`, `system-back.test.ts` |
+| Recent result opens details | Start last-attempt card -> attempt detail, Back to Start | `stage6-integration.test.ts` |
+
+N/A items (no backing data or feature, see section 5): Tracking and App/Advanced settings groups (no such settings exist), a global developer-tools screen, last-attempt rank on Start, a journeys-list trend, live GPS readiness on Start, predicted routes/ETA/live splits, notification and shortcut features (#36, #37, #44). Debug-trace retry, scroll/segment-sort restoration on return from detail, and a `GhostDeltaChart` restyle are not done (section 15.2).
+
+### 15.2 Stage 6 deviations, risks and unverified criteria
+
+1. **No rendered QA.** There is no emulator or screenshot tooling here. First-viewport fit on small displays and large fonts, edge-to-edge insets (still the `StatusBar.currentHeight` + allowance approximation, risk 1), keyboard behaviour, sticky header/footer behaviour, the `display: none` result under Analysis, and trophy glyph rendering are unverified. Physical Android/iOS QA is not claimed; Expo bundles do not cover iOS.
+2. **Result kept mounted** adds a hidden view tree while Analysis is open (no map there, so light); scroll retention on Android under `display: none` is expected but unverified.
+3. **Course editor on small screens:** the header, caption, map (min 200 dp), status and controls (max 320 dp) share a non-scrolling column; very small displays may squeeze the map. The Save/Cancel footer is new (moved from the end of the controls list).
+4. **Stale place count** could not be reproduced from code (`refreshHome` already reloads places); the explicit re-read is defensive.
+5. **Last-attempt detail** uses the pool derived from the attempt's own places and mode; an attempt without both places shows "no longer available" (cannot occur for the ranked results the card lists).
+6. `tests/` still contain source-grep checks for structure; none exercises rendering.
+7. Not done by design: `GhostDeltaChart`/`JourneyDelayHotspots` card layouts untouched; `JourneyDetailScreen` header is not sticky.

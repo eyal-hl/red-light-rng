@@ -176,9 +176,9 @@ describe('system back policy', () => {
     assert.match(appRoot, /inspectAttempt: \(\) => \{\s*void onEndAndInspectAttempt\(\);/s);
     assert.match(appRoot, /acknowledgeAttemptResult: \(\) => \{\s*void onAcknowledgeAttempt\(\);/s);
     assert.match(appRoot, /leaveAttemptDetailToHistory: \(\) => \{\s*void onBackFromHistoryDetail\(\);/s);
-    assert.match(review, /onPress=\{onBack\}/);
-    assert.match(detail, /onPress=\{onBack\}/);
-    assert.match(editor, /onPress=\{onCancel\}/);
+    assert.match(review, /<ScreenHeader[^>]*onBack=\{onBack\}/s);
+    assert.match(detail, /onBack=\{onBack\}/);
+    assert.match(editor, /<ScreenHeader[^>]*onBack=\{onCancel\}/s);
   });
 
   it('pops analysis and diagnostics one level at a time, in history context too, without acknowledging or leaving history', () => {

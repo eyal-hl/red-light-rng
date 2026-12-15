@@ -96,6 +96,13 @@ export type ResultPresentationInput = {
   segments: AttemptSegmentsView | null;
   /** True when loading the segment view failed. */
   segmentsFailed?: boolean;
+  /** True when no segment source exists at all (service absent): the view will never arrive. */
+  segmentsAbsent?: boolean;
+  /**
+   * True once the journey headline load has settled (no longer pending) while `journey` is still
+   * null: the comparison will never arrive, so it must not read "Loading comparison…" forever.
+   */
+  journeySettled?: boolean;
   /** Debug-derived DNS/DNF label, when the debug trace has loaded (otherwise derived from the attempt). */
   incompleteLabelOverride?: string | null;
   pathAnalyticsPending?: boolean;
@@ -118,6 +125,7 @@ export const CORRECTION_PENDING_MESSAGE = 'Checking the corrected start…';
 export const CORRECTION_UNAVAILABLE_MESSAGE = 'Correction evidence unavailable';
 export const COMPARISON_PENDING_MESSAGE = 'Loading comparison…';
 export const SEGMENT_RESULT_PENDING_MESSAGE = 'Loading segment result…';
+export const COMPARISON_UNAVAILABLE_MESSAGE = 'Comparison unavailable';
 export const SEGMENT_RESULT_UNAVAILABLE_MESSAGE = 'Segment ranking unavailable for this run';
 export const UNRANKED_MESSAGE = 'Unranked';
 export const FIRST_RUN_MESSAGE = 'First run on this journey';
@@ -204,9 +212,11 @@ function analysisStatusOf(input: ResultPresentationInput): ResultAnalysisStatus 
   return 'none';
 }
 
-function fullRecord(journey: JourneyFocusAnalysis | null): ResultRecord {
+function fullRecord(journey: JourneyFocusAnalysis | null, settled: boolean): ResultRecord {
   if (!journey) {
-    return { ...NO_RECORD, kind: 'pending', statusLine: COMPARISON_PENDING_MESSAGE };
+    return settled
+      ? { ...NO_RECORD, kind: 'unavailable', statusLine: COMPARISON_UNAVAILABLE_MESSAGE }
+      : { ...NO_RECORD, kind: 'pending', statusLine: COMPARISON_PENDING_MESSAGE };
   }
   const total = journey.summary.rankedAttemptCount;
   const rankText = journey.rank != null && total > 0 ? `Rank ${journey.rank} of ${total}` : null;
@@ -268,8 +278,12 @@ export function competitiveSegmentRow(attempt: Attempt, segments: AttemptSegment
 function partialRecord(input: ResultPresentationInput): ResultRecord {
   const { segments, attempt } = input;
   if (!segments) {
-    return input.segmentsFailed
-      ? { ...NO_RECORD, kind: 'unavailable', statusLine: SEGMENT_RESULT_UNAVAILABLE_MESSAGE }
+    if (input.segmentsFailed) {
+      return { ...NO_RECORD, kind: 'unavailable', statusLine: SEGMENT_RESULT_UNAVAILABLE_MESSAGE };
+    }
+    // No source at all: nothing will ever load, so claim nothing instead of loading forever.
+    return input.segmentsAbsent
+      ? { ...NO_RECORD, kind: 'unavailable' }
       : { ...NO_RECORD, kind: 'pending', statusLine: SEGMENT_RESULT_PENDING_MESSAGE };
   }
   if (segments.state === 'pending') {
@@ -374,13 +388,30 @@ export function selectResultPresentation(input: ResultPresentationInput): Result
       scopeLabel: null,
       routeName: journeyRouteName(input),
       hero: ms == null ? { state: 'none', message: TIME_UNAVAILABLE_MESSAGE } : timeHero(ms, 'Official time'),
-      record: fullRecord(input.journey),
+      record: fullRecord(input.journey, input.journeySettled === true),
       analysisStatus: analysisStatusOf(input),
     };
   }
 
   // Effective partial: a checkpoint start or a corrected full run.
   const corrected = attempt.startCorrection != null;
+  if (attempt.validity !== 'valid') {
+    // Completed but not an official result (validity pending / unranked): same honest, time-less
+    // state as a non-competitive full run. No Completed badge, no hero, no record, no potential.
+    const pending = attempt.validity === 'pending';
+    return {
+      ...base,
+      mode: 'incomplete',
+      status: pending
+        ? { tone: 'caution', label: 'Result pending' }
+        : { tone: 'neutral', label: 'Not an official run' },
+      scopeLabel: corrected ? 'Corrected start' : 'Partial run',
+      routeName: partialRouteName(input),
+      hero: { state: 'none', message: null },
+      record: NO_RECORD,
+      incompleteMessage: incompleteResultMessage(attempt, input.incompleteLabelOverride),
+    };
+  }
   const effectiveMs = competitiveElapsedMs(attempt);
   const checkpoint = startCheckpointNameOf(input);
   const recordedMs = recordedMsOf(input);
@@ -390,7 +421,7 @@ export function selectResultPresentation(input: ResultPresentationInput): Result
     hero = { state: 'none', message: TIME_UNAVAILABLE_MESSAGE };
   } else if (!corrected) {
     hero = timeHero(effectiveMs, 'Partial time');
-  } else if (!input.segments && !input.segmentsFailed) {
+  } else if (!input.segments && !input.segmentsFailed && !input.segmentsAbsent) {
     hero = { state: 'pending', text: '—:—', message: CORRECTION_PENDING_MESSAGE };
   } else if (input.segments?.correction?.state === 'applied') {
     hero = timeHero(effectiveMs, 'Corrected time');

@@ -322,6 +322,7 @@ export function JourneyDetailScreen({
                     accessibilityRole="button"
                     onPress={() => setLeaderboardExpanded((value) => !value)}
                     hitSlop={8}
+                    style={linkTarget}
                   >
                     <Text style={{ ...typography.label, color: colors.info }}>
                       {leaderboardExpanded ? 'SHOW FEWER' : `SHOW ALL ${boardView.rows.length}`}
@@ -329,7 +330,7 @@ export function JourneyDetailScreen({
                   </Pressable>
                 ) : null
               ) : (
-                <Pressable accessibilityRole="button" disabled={busy} onPress={onHistory} hitSlop={8}>
+                <Pressable accessibilityRole="button" disabled={busy} onPress={onHistory} hitSlop={8} style={linkTarget}>
                   <Text style={{ ...typography.label, color: colors.info }}>SEE ALL HISTORY ›</Text>
                 </Pressable>
               )
@@ -498,3 +499,5 @@ export function JourneyDetailScreen({
     </Screen>
   );
 }
+
+const linkTarget = { minHeight: 48, justifyContent: 'center' } as const;

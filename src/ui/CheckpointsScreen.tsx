@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 
 import {
   MAX_COMPETITIVE_CHECKPOINT_RADIUS_METERS,
@@ -33,7 +33,18 @@ import {
 } from '../product/competitive-segments-view';
 import { DeferredMapSlot } from './DeferredMapSlot';
 import { SegmentRecalculationPanel } from './SegmentRecalculationPanel';
-import { styles } from './styles';
+import {
+  Card,
+  EmptyState,
+  PrimaryButton,
+  Row,
+  Screen,
+  ScreenHeader,
+  SecondaryButton,
+  SectionHeader,
+  TextField,
+} from './primitives';
+import { colors, spacing, typography } from './theme';
 
 type Props = {
   pool: CompetitiveCheckpointPool;
@@ -50,7 +61,7 @@ type Props = {
 
 type Placing = { kind: 'add' } | { kind: 'move'; id: string } | null;
 
-const RING_COLOR = '#ffb300';
+const RING_COLOR = colors.caution;
 
 /**
  * "Checkpoints & segments" for one journey (#81). The original start (green) and finish (red) are
@@ -197,212 +208,205 @@ export function CheckpointsScreen({
   const selectedMarker = selectedId ?? (placing?.kind === 'move' ? placing.id : null);
 
   return (
-    <View style={styles.screen}>
-      <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-        <Pressable accessibilityRole="button" onPress={onBack}>
-          <Text style={styles.kicker}>← JOURNEY</Text>
-        </Pressable>
-        <Text style={styles.title}>Checkpoints & segments</Text>
-        <Text style={styles.subtitle}>
-          {origin.name} → {destination.name}. Checkpoints only time segments of this journey. They never end a run and
-          never change official times.
+    <Screen
+      contentStyle={{ gap: spacing.md }}
+      header={<ScreenHeader title="Checkpoints & segments" onBack={onBack} backLabel="Journey" />}
+    >
+      <Text style={bodyText}>
+        {origin.name} → {destination.name}. Checkpoints only time segments of this journey. They never end a run and
+        never change official times.
+      </Text>
+
+      {view.lockReason ? (
+        <Card variant="caution" accessibilityLabel="Checkpoint editing locked">
+          <Text style={cautionText}>{view.lockReason}</Text>
+        </Card>
+      ) : null}
+
+      <View style={mapSlot}>
+        <DeferredMapSlot style={mapFill}>
+          <RouteMap
+            path={[]}
+            pathVariants={rings}
+            startZone={placeZone(origin, 'departure')}
+            finishZone={placeZone(destination, 'arrival')}
+            checkpoints={mapCheckpoints}
+            selectedMarkerId={selectedMarker}
+            onMapPress={place}
+            style={mapFill}
+          />
+        </DeferredMapSlot>
+      </View>
+      <Text style={mutedText}>
+        Green: start ({origin.name}). Red: finish ({destination.name}). Amber: checkpoints.
+        {placing?.kind === 'add' ? ' Tap the map to place the new checkpoint.' : ''}
+        {placing?.kind === 'move' ? ' Tap the map to move the selected checkpoint.' : ''}
+      </Text>
+
+      <Card variant="outlined">
+        <Text style={cardTitle} numberOfLines={2}>
+          START · {origin.name}
         </Text>
-
-        {view.lockReason ? (
-          <View accessibilityLabel="Checkpoint editing locked">
-            <Text style={styles.warningText}>{view.lockReason}</Text>
-          </View>
-        ) : null}
-
-        <View style={styles.mapSlot}>
-          <DeferredMapSlot style={styles.editorMap}>
-            <RouteMap
-              path={[]}
-              pathVariants={rings}
-              startZone={placeZone(origin, 'departure')}
-              finishZone={placeZone(destination, 'arrival')}
-              checkpoints={mapCheckpoints}
-              selectedMarkerId={selectedMarker}
-              onMapPress={place}
-              style={styles.editorMap}
-            />
-          </DeferredMapSlot>
-        </View>
-        <Text style={styles.mutedText}>
-          Green: start ({origin.name}). Red: finish ({destination.name}). Amber: checkpoints.
-          {placing?.kind === 'add' ? ' Tap the map to place the new checkpoint.' : ''}
-          {placing?.kind === 'move' ? ' Tap the map to move the selected checkpoint.' : ''}
-        </Text>
-
-        <View style={[styles.endpointRow]}>
-          <Text style={styles.cardTitle}>START · {origin.name}</Text>
-        </View>
-        {!loaded ? <Text style={styles.mutedText}>Loading checkpoints…</Text> : null}
-        {loaded && items.length === 0 ? (
-          <Text style={styles.mutedText}>No checkpoints yet. Add one to time a part of this journey.</Text>
-        ) : null}
-        {items.map((item, index) => {
-          const selected = item.id === selectedId;
-          return (
-            <Pressable
-              key={item.id}
-              accessibilityRole="button"
+      </Card>
+      {!loaded ? <Text style={mutedText}>Loading checkpoints…</Text> : null}
+      {loaded && items.length === 0 ? (
+        <EmptyState title="No checkpoints yet" message="Add one to time a part of this journey." />
+      ) : null}
+      {items.map((item, index) => {
+        const selected = item.id === selectedId;
+        return (
+          <Card key={item.id} variant={selected ? 'accent' : 'default'}>
+            <Row
+              label={`CHECKPOINT ${index + 1}`}
+              detail={selected ? 'Selected on the map' : 'Tap to select on the map'}
               onPress={() => setSelectedId(selected ? null : item.id)}
-              style={[styles.checkpointCard, selected ? styles.checkpointCardSelected : null]}
-            >
-              <Text style={styles.cardMeta}>CHECKPOINT {index + 1}</Text>
-              <TextInput
-                accessibilityLabel={`Checkpoint ${index + 1} name`}
+              accessibilityLabel={`Checkpoint ${index + 1}, ${item.name || 'unnamed'}, ${selected ? 'selected' : 'not selected'}`}
+            />
+            <TextField
+              accessibilityLabel={`Checkpoint ${index + 1} name`}
+              editable={view.editable}
+              value={item.name}
+              onChangeText={(text) => setItems((current) => renameCheckpoint(current, item.id, text))}
+              placeholder="Name"
+            />
+            <View style={radiusRow}>
+              <Text style={labelText}>Radius (m)</Text>
+              <TextField
+                accessibilityLabel={`Checkpoint ${index + 1} radius in meters`}
                 editable={view.editable}
-                value={item.name}
-                onChangeText={(text) => setItems((current) => renameCheckpoint(current, item.id, text))}
-                placeholder="Name"
-                placeholderTextColor="#6b7076"
-                style={styles.input}
+                keyboardType="number-pad"
+                inputMode="numeric"
+                value={Number.isFinite(item.radiusMeters) ? String(item.radiusMeters) : ''}
+                onChangeText={(text) =>
+                  setItems((current) => setCheckpointRadius(current, item.id, parseZoneRadiusInput(text)))
+                }
+                style={radiusInput}
               />
-              <View style={styles.radiusInputRow}>
-                <Text style={styles.radiusLabel}>Radius (m)</Text>
-                <TextInput
-                  accessibilityLabel={`Checkpoint ${index + 1} radius in meters`}
-                  editable={view.editable}
-                  keyboardType="number-pad"
-                  inputMode="numeric"
-                  value={Number.isFinite(item.radiusMeters) ? String(item.radiusMeters) : ''}
-                  onChangeText={(text) =>
-                    setItems((current) => setCheckpointRadius(current, item.id, parseZoneRadiusInput(text)))
-                  }
-                  style={[styles.input, styles.radiusInput]}
-                />
-              </View>
-              <Text style={styles.mutedText}>
-                {MIN_COMPETITIVE_CHECKPOINT_RADIUS_METERS}-{MAX_COMPETITIVE_CHECKPOINT_RADIUS_METERS} m
-              </Text>
-              <View style={styles.actions}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Move ${item.name} earlier`}
-                  disabled={!view.editable || index === 0}
-                  onPress={() => setItems((current) => moveCheckpoint(current, item.id, 'up'))}
-                  style={[styles.button, styles.secondaryButton, !view.editable || index === 0 ? styles.disabledButton : null]}
-                >
-                  <Text style={styles.buttonText}>▲</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Move ${item.name} later`}
-                  disabled={!view.editable || index === items.length - 1}
-                  onPress={() => setItems((current) => moveCheckpoint(current, item.id, 'down'))}
-                  style={[
-                    styles.button,
-                    styles.secondaryButton,
-                    !view.editable || index === items.length - 1 ? styles.disabledButton : null,
-                  ]}
-                >
-                  <Text style={styles.buttonText}>▼</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={!view.editable}
-                  onPress={() => setPlacing({ kind: 'move', id: item.id })}
-                  style={[styles.button, styles.secondaryButton, !view.editable ? styles.disabledButton : null]}
-                >
-                  <Text style={styles.buttonText}>MOVE ON MAP</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={!view.editable}
-                  onPress={() => confirmDelete(item)}
-                  style={[styles.button, styles.secondaryButton, !view.editable ? styles.disabledButton : null]}
-                >
-                  <Text style={styles.buttonText}>DELETE</Text>
-                </Pressable>
-              </View>
-            </Pressable>
-          );
-        })}
-        <View style={[styles.endpointRow, styles.endpointRowFinish]}>
-          <Text style={styles.cardTitle}>FINISH · {destination.name}</Text>
-        </View>
-
-        <View style={styles.actions}>
-          <Pressable
-            accessibilityRole="button"
-            disabled={!view.editable}
-            onPress={() => setPlacing({ kind: 'add' })}
-            style={[styles.button, styles.primaryButton, !view.editable ? styles.disabledButton : null]}
-          >
-            <Text style={styles.buttonText}>ADD ON MAP</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            disabled={!view.editable}
-            onPress={() => void addAtCurrentLocation()}
-            style={[styles.button, styles.secondaryButton, !view.editable ? styles.disabledButton : null]}
-          >
-            <Text style={styles.buttonText}>USE MY LOCATION</Text>
-          </Pressable>
-        </View>
-
-        {view.issues.map((issue, index) => (
-          <Text key={`${issue.code}-${issue.checkpointId ?? ''}-${index}`} style={styles.errorText}>
-            {issue.message}
-          </Text>
-        ))}
-
-        <Text style={styles.sectionLabel}>SEGMENTS THIS CREATES</Text>
-        {preview.length === 0 ? (
-          <Text style={styles.mutedText}>Add a checkpoint to see the segments a run through it qualifies for.</Text>
-        ) : (
-          <>
-            {preview.map((row) => (
-              <Text key={row.key} style={styles.statusText}>
-                {row.label}
-              </Text>
-            ))}
-            <Text style={styles.mutedText}>
-              {origin.name} → {destination.name} stays the full-route board. A run that starts at a checkpoint only counts
-              on the segments from that checkpoint onwards. Segment times can differ from the official time because a
-              checkpoint is entered and left at different points.
+            </View>
+            <Text style={mutedText}>
+              {MIN_COMPETITIVE_CHECKPOINT_RADIUS_METERS}-{MAX_COMPETITIVE_CHECKPOINT_RADIUS_METERS} m
             </Text>
-          </>
-        )}
+            <View style={actionRow}>
+              <SecondaryButton
+                label="▲"
+                width="inline"
+                accessibilityLabel={`Move ${item.name} earlier`}
+                disabled={!view.editable || index === 0}
+                onPress={() => setItems((current) => moveCheckpoint(current, item.id, 'up'))}
+              />
+              <SecondaryButton
+                label="▼"
+                width="inline"
+                accessibilityLabel={`Move ${item.name} later`}
+                disabled={!view.editable || index === items.length - 1}
+                onPress={() => setItems((current) => moveCheckpoint(current, item.id, 'down'))}
+              />
+              <SecondaryButton
+                label="MOVE ON MAP"
+                width="inline"
+                accessibilityLabel={`Move ${item.name} on the map`}
+                disabled={!view.editable}
+                onPress={() => setPlacing({ kind: 'move', id: item.id })}
+              />
+              <SecondaryButton
+                label="DELETE"
+                width="inline"
+                accessibilityLabel={`Delete ${item.name}`}
+                disabled={!view.editable}
+                onPress={() => confirmDelete(item)}
+              />
+            </View>
+          </Card>
+        );
+      })}
+      <Card variant="outlined">
+        <Text style={cardTitle} numberOfLines={2}>
+          FINISH · {destination.name}
+        </Text>
+      </Card>
 
-        {view.impactWarning ? <Text style={styles.warningText}>{view.impactWarning}</Text> : null}
-        {!view.impactWarning && view.changed ? <Text style={styles.mutedText}>{CHECKPOINT_NO_IMPACT_NOTE}</Text> : null}
-        {message ? <Text style={styles.statusText}>{message}</Text> : null}
-        <View style={styles.actions}>
-          <Pressable
-            accessibilityRole="button"
-            disabled={!view.canSave || saving}
-            onPress={save}
-            style={[styles.button, styles.primaryButton, !view.canSave || saving ? styles.disabledButton : null]}
-          >
-            <Text style={styles.buttonText}>SAVE CHECKPOINTS</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            disabled={!view.changed || saving}
-            onPress={() => {
-              setItems(editorItemsFromConfig(status?.config ?? null));
-              setPlacing(null);
-              setMessage(null);
-            }}
-            style={[styles.button, styles.secondaryButton, !view.changed ? styles.disabledButton : null]}
-          >
-            <Text style={styles.buttonText}>DISCARD CHANGES</Text>
-          </Pressable>
-        </View>
+      <View style={actionRow}>
+        <PrimaryButton
+          label="ADD ON MAP"
+          width="inline"
+          disabled={!view.editable}
+          onPress={() => setPlacing({ kind: 'add' })}
+        />
+        <SecondaryButton
+          label="USE MY LOCATION"
+          width="inline"
+          disabled={!view.editable}
+          onPress={() => void addAtCurrentLocation()}
+        />
+      </View>
 
-        <SegmentRecalculationPanel
-          service={recalculation}
-          segments={segments}
-          pool={pool}
-          onChanged={() => {
-            void reload();
-            onChanged();
+      {view.issues.map((issue, index) => (
+        <Text key={`${issue.code}-${issue.checkpointId ?? ''}-${index}`} style={errorText}>
+          {issue.message}
+        </Text>
+      ))}
+
+      <SectionHeader title="SEGMENTS THIS CREATES" />
+      {preview.length === 0 ? (
+        <Text style={mutedText}>Add a checkpoint to see the segments a run through it qualifies for.</Text>
+      ) : (
+        <>
+          {preview.map((row) => (
+            <Text key={row.key} style={bodyText}>
+              {row.label}
+            </Text>
+          ))}
+          <Text style={mutedText}>
+            {origin.name} → {destination.name} stays the full-route board. A run that starts at a checkpoint only counts
+            on the segments from that checkpoint onwards. Segment times can differ from the official time because a
+            checkpoint is entered and left at different points.
+          </Text>
+        </>
+      )}
+
+      {view.impactWarning ? <Text style={cautionText}>{view.impactWarning}</Text> : null}
+      {!view.impactWarning && view.changed ? <Text style={mutedText}>{CHECKPOINT_NO_IMPACT_NOTE}</Text> : null}
+      {message ? <Text style={bodyText}>{message}</Text> : null}
+      <View style={actionRow}>
+        <PrimaryButton
+          label="SAVE CHECKPOINTS"
+          width="inline"
+          disabled={!view.canSave || saving}
+          onPress={save}
+        />
+        <SecondaryButton
+          label="DISCARD CHANGES"
+          width="inline"
+          disabled={!view.changed || saving}
+          onPress={() => {
+            setItems(editorItemsFromConfig(status?.config ?? null));
+            setPlacing(null);
+            setMessage(null);
           }}
         />
-      </ScrollView>
-    </View>
+      </View>
+
+      <SegmentRecalculationPanel
+        service={recalculation}
+        segments={segments}
+        pool={pool}
+        onChanged={() => {
+          void reload();
+          onChanged();
+        }}
+      />
+    </Screen>
   );
 }
+
+const mapSlot = { height: 260 } as const;
+const mapFill = { flex: 1, minHeight: 200 } as const;
+const bodyText = { color: colors.textSoft, ...typography.body } as const;
+const mutedText = { color: colors.textMuted, ...typography.caption } as const;
+const cautionText = { color: colors.caution, ...typography.body } as const;
+const errorText = { color: colors.danger, ...typography.body } as const;
+const cardTitle = { color: colors.text, ...typography.bodyStrong } as const;
+const labelText = { color: colors.text, ...typography.bodyStrong } as const;
+const radiusRow = { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.sm } as const;
+const radiusInput = { flex: 1 } as const;
+const actionRow = { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm } as const;

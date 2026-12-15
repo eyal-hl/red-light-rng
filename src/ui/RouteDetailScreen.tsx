@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 
 import { checkpointMapPoints } from '../domain/course-layout';
 import { formatElapsed } from '../domain/duration';
@@ -12,7 +12,17 @@ import {
 import type { RouteCompetitiveSummary } from '../domain/attempt-analysis';
 import { RouteMap } from '../map/RouteMap';
 import { DeferredMapSlot } from './DeferredMapSlot';
-import { styles } from './styles';
+import {
+  Card,
+  DangerButton,
+  LoadingState,
+  Row,
+  Screen,
+  ScreenHeader,
+  SecondaryButton,
+  TextField,
+} from './primitives';
+import { colors, spacing, typography } from './theme';
 
 type RouteDetailScreenProps = {
   route: Route;
@@ -68,120 +78,74 @@ export function RouteDetailScreen({
     ]);
   };
 
+  const renameDisabled = busy || name.trim().length === 0 || name.trim() === route.name;
+
   return (
-    <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Pressable accessibilityRole="button" onPress={onBack}>
-          <Text style={styles.kicker}>← JOURNEY</Text>
-        </Pressable>
-        <Text style={styles.title}>{route.name}</Text>
-        <Text style={styles.subtitle}>
-          {transportationModeIcon(route.transportationMode)}{' '}
-          {transportationModeLabel(route.transportationMode)}
-          {route.kind === 'discovered' ? ' · discovered' : ''}
-        </Text>
-
-        <View style={styles.mapSlot}>
-          <DeferredMapSlot style={styles.editorMap}>
-            <RouteMap
-              path={route.referencePath}
-              startZone={route.startZone}
-              finishZone={route.finishZone}
-              checkpoints={checkpoints}
-            />
-          </DeferredMapSlot>
-        </View>
-
-        <TextInput
-          accessibilityLabel="Path variant name"
-          value={name}
-          onChangeText={(next) => setNameDraft({ routeId: route.id, name: next })}
-          placeholder="Path name"
-          placeholderTextColor="#6b7076"
-          style={styles.input}
+    <Screen
+      contentStyle={{ gap: spacing.md }}
+      header={
+        <ScreenHeader
+          title={route.name}
+          subtitle={`${transportationModeIcon(route.transportationMode)} ${transportationModeLabel(route.transportationMode)}${
+            route.kind === 'discovered' ? ' · discovered' : ''
+          }`}
+          onBack={onBack}
+          backLabel="Journey"
         />
+      }
+    >
+      <View style={mapSlot}>
+        <DeferredMapSlot style={mapFill}>
+          <RouteMap
+            path={route.referencePath}
+            startZone={route.startZone}
+            finishZone={route.finishZone}
+            checkpoints={checkpoints}
+          />
+        </DeferredMapSlot>
+      </View>
 
-        {summary == null ? (
-          <Text style={styles.mutedText}>Loading variant stats…</Text>
+      <TextField
+        accessibilityLabel="Path variant name"
+        value={name}
+        onChangeText={(next) => setNameDraft({ routeId: route.id, name: next })}
+        placeholder="Path name"
+      />
+
+      {summary == null ? <LoadingState label="Loading variant stats…" /> : null}
+
+      <Card>
+        <Row label="Variant PB" value={summary?.pbTimeMs == null ? '—' : formatElapsed(summary.pbTimeMs)} separator />
+        <Row label="Last" value={summary?.lastTimeMs == null ? '—' : formatElapsed(summary.lastTimeMs)} separator />
+        <Row label="Compatible attempts" value={String(summary?.rankedAttemptCount ?? 0)} separator />
+        <Row
+          label="Sum of Best"
+          value={summary?.sumOfBestMs == null ? '—' : formatElapsed(summary.sumOfBestMs)}
+          separator
+        />
+        <Row label="Distance" value={formatDistance(distance)} separator />
+        <Row label="Checkpoints" value={String(route.checkpoints.length)} />
+      </Card>
+      <Text style={mutedText}>
+        These stats are path-specific. Official journey times and the journey PB do not depend on matching
+        this path.
+      </Text>
+      {error ? <Text style={errorText}>{error}</Text> : null}
+
+      <View style={actionRow}>
+        <SecondaryButton label="SAVE NAME" width="inline" disabled={renameDisabled} onPress={() => onRename(name)} />
+        <SecondaryButton label="EDIT COURSE" width="inline" disabled={busy} onPress={onEditCourse} />
+        <SecondaryButton label="ARCHIVE PATH VARIANT" width="inline" disabled={busy} onPress={confirmArchive} />
+        {onDelete ? (
+          <DangerButton label="DELETE PATH VARIANT" width="inline" disabled={busy} onPress={confirmDelete} />
         ) : null}
-
-        <View style={styles.statRow}>
-          <Text style={styles.statLabel}>Variant PB</Text>
-          <Text style={styles.statValue}>
-            {summary?.pbTimeMs == null ? '—' : formatElapsed(summary.pbTimeMs)}
-          </Text>
-        </View>
-        <View style={styles.statRow}>
-          <Text style={styles.statLabel}>Last</Text>
-          <Text style={styles.statValue}>
-            {summary?.lastTimeMs == null ? '—' : formatElapsed(summary.lastTimeMs)}
-          </Text>
-        </View>
-        <View style={styles.statRow}>
-          <Text style={styles.statLabel}>Compatible attempts</Text>
-          <Text style={styles.statValue}>{summary?.rankedAttemptCount ?? 0}</Text>
-        </View>
-        <View style={styles.statRow}>
-          <Text style={styles.statLabel}>Sum of Best</Text>
-          <Text style={styles.statValue}>
-            {summary?.sumOfBestMs == null ? '—' : formatElapsed(summary.sumOfBestMs)}
-          </Text>
-        </View>
-        <View style={styles.statRow}>
-          <Text style={styles.statLabel}>Distance</Text>
-          <Text style={styles.statValue}>{formatDistance(distance)}</Text>
-        </View>
-        <View style={styles.statRow}>
-          <Text style={styles.statLabel}>Checkpoints</Text>
-          <Text style={styles.statValue}>{route.checkpoints.length}</Text>
-        </View>
-        <Text style={styles.mutedText}>
-          These stats are path-specific. Official journey times and the journey PB do not depend on matching
-          this path.
-        </Text>
-        {error ? <Text style={styles.errorText}>{error}</Text> : null}
-
-        <View style={styles.actions}>
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy || name.trim().length === 0 || name.trim() === route.name}
-            onPress={() => onRename(name)}
-            style={[
-              styles.button,
-              styles.secondaryButton,
-              busy || name.trim().length === 0 || name.trim() === route.name ? styles.disabledButton : null,
-            ]}
-          >
-            <Text style={styles.buttonText}>SAVE NAME</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy}
-            onPress={onEditCourse}
-            style={[styles.button, styles.secondaryButton, busy ? styles.disabledButton : null]}
-          >
-            <Text style={styles.buttonText}>EDIT COURSE</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy}
-            onPress={confirmArchive}
-            style={[styles.button, styles.secondaryButton, busy ? styles.disabledButton : null]}
-          >
-            <Text style={styles.buttonText}>ARCHIVE PATH VARIANT</Text>
-          </Pressable>
-          {onDelete ? (
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy}
-              onPress={confirmDelete}
-              style={[styles.button, styles.dangerButton, busy ? styles.disabledButton : null]}
-            >
-              <Text style={styles.buttonText}>DELETE PATH VARIANT</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      </ScrollView>
-    </View>
+      </View>
+    </Screen>
   );
 }
+
+const mapSlot = { height: 260 } as const;
+const mapFill = { flex: 1, minHeight: 200 } as const;
+const mutedText = { color: colors.textMuted, ...typography.caption } as const;
+const errorText = { color: colors.danger, ...typography.body } as const;
+const actionRow = { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm } as const;

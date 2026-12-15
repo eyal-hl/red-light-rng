@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, BackHandler, Pressable, Text, View } from 'react-native';
+import { Alert, AppState, BackHandler, Text, View } from 'react-native';
 
 import type { Attempt } from '../domain/attempt';
 import { HIDE_INCOMPLETE_MESSAGE, HIDE_INCOMPLETE_TITLE } from '../domain/attempt';
@@ -101,7 +101,8 @@ import { HistoryScreen } from './HistoryScreen';
 import { HomeScreen } from './HomeScreen';
 import { JourneysScreen } from './JourneysScreen';
 import { isTabBarVisible, resolveTabSelection, rootTabForScreen } from './navigation-shell';
-import { BottomTabBar } from './primitives';
+import { BottomTabBar, PrimaryButton, Screen, ScreenHeader } from './primitives';
+import { colors, spacing, typography } from './theme';
 import type { RootTabId } from './theme';
 import { JourneyDetailScreen } from './JourneyDetailScreen';
 import { PlaceEditorScreen, type PlaceEditorDraft } from './PlaceEditorScreen';
@@ -141,7 +142,7 @@ type AppScreen =
   | { kind: 'detail'; routeId: string }
   | { kind: 'editor'; routeId: string }
   | { kind: 'history'; pool: JourneyPoolId }
-  | { kind: 'attempt-detail'; pool: JourneyPoolId; attemptId: string; returnTo?: 'journey'; segmentKey?: string; view?: ResultSubView }
+  | { kind: 'attempt-detail'; pool: JourneyPoolId; attemptId: string; returnTo?: 'journey' | 'home'; segmentKey?: string; view?: ResultSubView }
   | { kind: 'checkpoints'; pool: JourneyPoolId }
   | { kind: 'place-editor'; placeId: string | null };
 
@@ -152,14 +153,15 @@ type AppRootProps = {
 
 function JourneyLoadingShell({ onBack, error }: { onBack: () => void; error?: string | null }) {
   return (
-    <View style={styles.content}>
-      <Pressable accessibilityRole="button" onPress={onBack}>
-        <Text style={styles.kicker}>← JOURNEYS</Text>
-      </Pressable>
-      <Text style={styles.title}>Loading journey…</Text>
-      <Text style={styles.mutedText}>Official time and PB load from saved attempts first.</Text>
-      {error ? <Text style={styles.errorText}>{error}</Text> : null}
-    </View>
+    <Screen
+      contentStyle={{ gap: spacing.sm }}
+      header={<ScreenHeader title="Loading journey…" onBack={onBack} backLabel="Journeys" />}
+    >
+      <Text style={{ color: colors.textMuted, ...typography.caption }}>
+        Official time and PB load from saved attempts first.
+      </Text>
+      {error ? <Text style={{ color: colors.danger, ...typography.body }}>{error}</Text> : null}
+    </Screen>
   );
 }
 
@@ -851,7 +853,22 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           setError('This attempt is no longer available.');
           return;
         }
-        await showAttemptResult(attempt);
+        // History-detail context, not the just-finished path: showing it as `attempt-result` would
+        // derive missing segments, make DONE acknowledge it and exit to the journey dashboard.
+        if (!attempt.originPlaceId || !attempt.destinationPlaceId) {
+          setError('This attempt is no longer available.');
+          return;
+        }
+        await showAttemptResult(attempt, undefined, {
+          kind: 'attempt-detail',
+          pool: {
+            originPlaceId: attempt.originPlaceId,
+            destinationPlaceId: attempt.destinationPlaceId,
+            transportationMode: attempt.transportationMode,
+          },
+          attemptId: attempt.id,
+          returnTo: 'home',
+        });
       })().catch((caught: unknown) => {
         setError(caught instanceof Error ? caught.message : 'Could not open this result.');
       });
@@ -1021,6 +1038,12 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
         };
         pathAnalyticsAbortRef.current?.abort();
       }
+      if (navigation === 'history' && historyPool == null) {
+        // Detail opened from Start: there is no history to return to.
+        screenRef.current = { kind: 'home' };
+        setScreen({ kind: 'home' });
+        return;
+      }
       if (navigation === 'history' && historyPool) {
         const next = { kind: 'history' as const, pool: historyPool };
         screenRef.current = next;
@@ -1040,7 +1063,8 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
     async (attemptId: string) => {
       const captured = captureResultWork(resultSessionRef.current);
       const capturedSurface = resultSurfaceKind(screenRef.current.kind);
-      const historyPool = screenRef.current.kind === 'attempt-detail' ? screenRef.current.pool : null;
+      const detail = screenRef.current.kind === 'attempt-detail' ? screenRef.current : null;
+      const historyPool = detail && detail.returnTo !== 'home' ? detail.pool : null;
       setBusy(true);
       setError(null);
       try {
@@ -1320,6 +1344,8 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
       const outcome = await backupService.confirmRestore(pendingRestore);
       setPendingRestore(null);
       await refreshHome();
+      // Settings shows the saved-place count: re-read the places the restore just replaced.
+      setPlaces(await workspace.listPlaces());
       const incomplete = outcome.terminalization.attempts.filter((item) => item.outcome === 'incomplete').length;
       setBackupNotice(
         [
@@ -1337,7 +1363,7 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
     } finally {
       setBusy(false);
     }
-  }, [backupService, pendingRestore, refreshHome]);
+  }, [backupService, pendingRestore, refreshHome, workspace]);
 
   const leaveToRoot = useCallback(
     (root: 'home' | 'journeys') => {
@@ -1526,6 +1552,11 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
     setPathAnalyticsUnavailable(false);
     setDebugError(null);
     setPathAnalyticsError(null);
+    if (screen.returnTo === 'home') {
+      // Opened from the Start tab's last-attempt card: back returns to Start with a fresh snapshot.
+      leaveToRoot('home');
+      return;
+    }
     const pool = screen.pool;
     const next =
       screen.returnTo === 'journey'
@@ -1534,7 +1565,7 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
     screenRef.current = next;
     setScreen(next);
     void loadJourney(pool);
-  }, [loadJourney, screen]);
+  }, [leaveToRoot, loadJourney, screen]);
 
   /**
    * Result sub-views (redesign 2.0 stage 2): Analysis and Technical diagnostics are pushed on top of
@@ -2094,33 +2125,28 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
       <StatusBar style="light" />
       <View style={styles.screenBody}>
       {screen.kind === 'loading' ? (
-        <View style={styles.content}>
-          <Text style={styles.mutedText}>Loading…</Text>
-          <Text style={styles.mutedText}>{APP_STARTUP_STAGE_LABELS[startupStage]}</Text>
-        </View>
+        <Screen scroll={false} contentStyle={{ gap: spacing.sm }}>
+          <ScreenHeader kicker="RED LIGHT RNG" title="Loading…" subtitle={APP_STARTUP_STAGE_LABELS[startupStage]} />
+        </Screen>
       ) : null}
       {screen.kind === 'init-error' ? (
-        <View style={styles.content}>
-          <Text style={styles.kicker}>RED LIGHT RNG</Text>
-          <Text style={styles.title}>Could not open your data</Text>
-          <Text style={styles.subtitle}>
+        <Screen
+          contentStyle={{ gap: spacing.md }}
+          footer={
+            <PrimaryButton label="TRY AGAIN" accessibilityLabel="Try starting again" onPress={retryBootstrap} />
+          }
+        >
+          <ScreenHeader kicker="RED LIGHT RNG" title="Could not open your data" />
+          <Text style={{ color: colors.textSoft, ...typography.body }}>
             Startup did not finish. Home never loaded, so this is not an infinite spinner. Your
             history is still on this device. Try again, or keep this error to report the upgrade.
           </Text>
-          <Text style={styles.mutedText}>Stage: {startupStage}</Text>
-          <Text style={styles.mutedText}>{APP_STARTUP_STAGE_LABELS[startupStage]}</Text>
-          {error ? <Text style={styles.errorText}>{error}</Text> : null}
-          <View style={styles.actions}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Try starting again"
-              onPress={retryBootstrap}
-              style={[styles.button, styles.primaryButton]}
-            >
-              <Text style={styles.buttonText}>TRY AGAIN</Text>
-            </Pressable>
-          </View>
-        </View>
+          <Text style={{ color: colors.textMuted, ...typography.caption }}>Stage: {startupStage}</Text>
+          <Text style={{ color: colors.textMuted, ...typography.caption }}>
+            {APP_STARTUP_STAGE_LABELS[startupStage]}
+          </Text>
+          {error ? <Text style={{ color: colors.danger, ...typography.body }}>{error}</Text> : null}
+        </Screen>
       ) : null}
       {screen.kind === 'home' ? (
         <HomeScreen

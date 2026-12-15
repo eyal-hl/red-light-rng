@@ -27,11 +27,6 @@ export const colors = {
   primary: '#4ade80',
   /** Text/icon colour to place ON a `primary` fill. */
   onPrimary: '#052e16',
-  /**
-   * Darker green fill that legacy screens use behind WHITE button text (`styles.primaryButton`).
-   * Kept until a screen is migrated to `PrimaryButton`; then it is no longer referenced.
-   */
-  primaryFillLegacy: '#2e7d4f',
   /** Amber: waiting, caution, stale, partial. Never a failure. */
   caution: '#fbbf24',
   /** Text/icon colour to place ON a `caution` fill. */

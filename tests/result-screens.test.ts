@@ -67,7 +67,7 @@ describe('result / analysis / diagnostics split (redesign 2.0 stage 2)', () => {
     for (const label of ['WHERE TIME WENT', 'WAITING VS PB', 'MOVEMENT', 'Moving', 'Waiting', 'Uncertain', 'Coverage']) {
       assert.ok(blocks.includes(label), label);
     }
-    assert.match(analysis, /<Screen scrollEnabled=\{pageScrollEnabled\}>/);
+    assert.match(analysis, /<Screen\s+scrollEnabled=\{pageScrollEnabled\}\s+header=\{/);
     assert.match(analysis, /Splits/);
     assert.match(analysis, /Sum of Best/);
     assert.match(analysis, /GOLD/);

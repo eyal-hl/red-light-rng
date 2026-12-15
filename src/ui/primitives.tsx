@@ -6,8 +6,10 @@ import {
   StatusBar,
   StyleSheet,
   Text,
+  TextInput,
   View,
   type StyleProp,
+  type TextInputProps,
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
@@ -73,6 +75,10 @@ type ScreenProps = {
   scrollEnabled?: boolean;
   /** Ref to the page ScrollView (programmatic scroll, e.g. drill-down to a card). */
   scrollRef?: Ref<ScrollView>;
+  /** Sticky header above the scrolling body (carries the top inset), so Back never scrolls away. */
+  header?: ReactNode;
+  /** An external bottom tab bar already owns the bottom inset: skip the Screen's own allowance. */
+  tabBarBelow?: boolean;
 };
 
 /** Dark full-screen container with top inset, optional sticky footer and tab bar. */
@@ -86,9 +92,12 @@ export function Screen({
   keyboardShouldPersistTaps = 'handled',
   scrollEnabled = true,
   scrollRef,
+  header,
+  tabBarBelow = false,
 }: ScreenProps) {
   const insets = useScreenInsets();
-  const bottomInset = tabBar ? 0 : insets.bottom;
+  const bottomInset = tabBar || tabBarBelow ? 0 : insets.bottom;
+  const topPadding = header ? spacing.sm : noTopInset ? spacing.lg : insets.top + spacing.lg;
   const body = scroll ? (
     <ScrollView
       ref={scrollRef}
@@ -98,7 +107,7 @@ export function Screen({
       keyboardShouldPersistTaps={keyboardShouldPersistTaps}
       contentContainerStyle={[
         primitiveStyles.screenContent,
-        { paddingTop: noTopInset ? spacing.lg : insets.top + spacing.lg },
+        { paddingTop: topPadding },
         footer || tabBar ? null : { paddingBottom: spacing.xxxl + bottomInset },
         contentStyle,
       ]}
@@ -110,7 +119,7 @@ export function Screen({
       style={[
         primitiveStyles.flex,
         primitiveStyles.screenContent,
-        { paddingTop: noTopInset ? spacing.lg : insets.top + spacing.lg },
+        { paddingTop: topPadding },
         contentStyle,
       ]}
     >
@@ -119,6 +128,16 @@ export function Screen({
   );
   return (
     <View style={primitiveStyles.screen}>
+      {header ? (
+        <View
+          style={[
+            primitiveStyles.screenContent,
+            { paddingTop: noTopInset ? spacing.lg : insets.top + spacing.lg },
+          ]}
+        >
+          {header}
+        </View>
+      ) : null}
       {body}
       {footer ? (
         <View style={[primitiveStyles.footer, { paddingBottom: spacing.md + bottomInset }]}>{footer}</View>
@@ -616,6 +635,21 @@ export function BottomTabBar({ activeTab, onSelect, disabled }: BottomTabBarProp
 }
 
 // ---------------------------------------------------------------------------------------------
+// TextField
+// ---------------------------------------------------------------------------------------------
+
+/** Dark single-line input with a 48dp minimum height; always pass an `accessibilityLabel`. */
+export function TextField({ style, ...props }: TextInputProps) {
+  return (
+    <TextInput
+      placeholderTextColor={colors.textMuted}
+      {...props}
+      style={[primitiveStyles.textField, props.editable === false ? primitiveStyles.disabled : null, style]}
+    />
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
 // Styles
 // ---------------------------------------------------------------------------------------------
 
@@ -640,6 +674,16 @@ const primitiveStyles = StyleSheet.create({
     borderTopColor: colors.separator,
   },
   header: { marginBottom: spacing.lg },
+  textField: {
+    minHeight: MIN_TOUCH_TARGET,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.separator,
+    backgroundColor: colors.surface,
+    color: colors.text,
+    paddingHorizontal: 14,
+    ...typography.body,
+  },
   backButton: { minHeight: MIN_TOUCH_TARGET, justifyContent: 'center', alignSelf: 'flex-start' },
   backText: { color: colors.textMuted, ...typography.bodyStrong },
   kicker: {

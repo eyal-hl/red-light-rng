@@ -48,8 +48,6 @@ describe('redesign 2.0 colour tokens', () => {
     assert.ok(contrastRatio(colors.onPrimary, colors.primary) >= MIN_TEXT_CONTRAST);
     assert.ok(contrastRatio(colors.onCaution, colors.caution) >= MIN_TEXT_CONTRAST);
     assert.ok(contrastRatio(colors.text, colors.dangerFill) >= MIN_TEXT_CONTRAST);
-    // Legacy screens still draw WHITE text on this fill until they are migrated.
-    assert.ok(contrastRatio(colors.text, colors.primaryFillLegacy) >= MIN_TEXT_CONTRAST);
     for (const tone of Object.keys(STATUS_TONES) as StatusTone[]) {
       const spec = STATUS_TONES[tone];
       const ratio = contrastRatio(spec.fg, spec.bg);

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { View } from 'react-native';
 
 import { competitiveStartedAtMs, type Attempt } from '../domain/attempt';
 import type { JourneyFocusAnalysis } from '../domain/journey-analysis';
@@ -141,48 +142,13 @@ export function ResultFlow({
     journey,
     segments: segmentView,
     segmentsFailed: segmentsLoad?.status === 'error',
+    segmentsAbsent: !segments,
+    journeySettled: !pathAnalyticsPending,
     incompleteLabelOverride: debug?.place.incompleteLabel ?? null,
     pathAnalyticsPending,
     pathAnalyticsError,
     pathAnalyticsUnavailable,
   });
-
-  if (view === 'diagnostics') {
-    return (
-      <DiagnosticsScreen
-        attempt={attempt}
-        route={route}
-        debug={debug}
-        debugPending={debugPending}
-        debugError={debugError}
-        onBack={onBackToAnalysis}
-      />
-    );
-  }
-
-  if (view === 'analysis') {
-    return (
-      <AnalysisScreen
-        presentation={presentation}
-        attempt={attempt}
-        route={route}
-        journey={journey}
-        debug={debug}
-        debugPending={debugPending}
-        debugError={debugError}
-        pathAnalyticsPending={pathAnalyticsPending}
-        pathAnalyticsError={pathAnalyticsError}
-        pathAnalyticsUnavailable={pathAnalyticsUnavailable}
-        onRetryPathAnalytics={onRetryPathAnalytics}
-        segmentsLoad={segmentsLoad}
-        onRetrySegments={() => setRetryNonce((value) => value + 1)}
-        highlightedSegmentKey={highlightedSegmentKey}
-        onSelectSegment={(key) => setSegmentKeyState({ attemptId: attempt.id, key })}
-        onBack={onBackToResult}
-        onOpenDiagnostics={onViewDiagnostics}
-      />
-    );
-  }
 
   const shareable = presentation.share.shareable;
   const shareInput = { attempt, journey, segments: segmentView, originName, destinationName };
@@ -201,26 +167,84 @@ export function ResultFlow({
       />
     ) : null;
 
-  return (
-    <ResultScreen
-      presentation={presentation}
-      attempt={attempt}
-      pbTimeMs={journey?.summary.pbTimeMs ?? null}
-      busy={busy}
-      error={error}
-      doneLabel={doneLabel}
-      pathAnalyticsError={pathAnalyticsError}
-      onDone={onDone}
-      onViewAnalysis={onViewAnalysis}
-      onRetryPathAnalytics={onRetryPathAnalytics}
-      segments={segments}
-      onApplyStartCorrection={onApplyStartCorrection}
-      onRevertStartCorrection={onRevertStartCorrection}
-      onChangeMode={onChangeMode}
-      onHideIncomplete={onHideIncomplete}
-      onRestoreIncomplete={onRestoreIncomplete}
-      onShare={shareable && shareOpen !== attempt.id ? () => setShareOpen(attempt.id) : null}
-      sharePanel={sharePanel}
-    />
+  // The result stays mounted (hidden) under Analysis / Diagnostics so coming back neither refetches
+  // the correction / potential-record panels nor resets the scroll position.
+  const resultScreen = (
+    <View
+      style={view === 'result' ? fillStyle : hiddenStyle}
+      accessibilityElementsHidden={view !== 'result'}
+      importantForAccessibility={view === 'result' ? 'auto' : 'no-hide-descendants'}
+    >
+      <ResultScreen
+        presentation={presentation}
+        attempt={attempt}
+        pbTimeMs={journey?.summary.pbTimeMs ?? null}
+        busy={busy}
+        error={error}
+        doneLabel={doneLabel}
+        pathAnalyticsError={pathAnalyticsError}
+        onDone={onDone}
+        onViewAnalysis={onViewAnalysis}
+        onRetryPathAnalytics={onRetryPathAnalytics}
+        segments={segments}
+        segmentsFailed={segmentsLoad?.status === 'error'}
+        onRetrySegments={() => setRetryNonce((value) => value + 1)}
+        onApplyStartCorrection={onApplyStartCorrection}
+        onRevertStartCorrection={onRevertStartCorrection}
+        onChangeMode={onChangeMode}
+        onHideIncomplete={onHideIncomplete}
+        onRestoreIncomplete={onRestoreIncomplete}
+        onShare={shareable && shareOpen !== attempt.id ? () => setShareOpen(attempt.id) : null}
+        sharePanel={sharePanel}
+      />
+    </View>
   );
+
+  if (view === 'diagnostics') {
+    return (
+      <>
+        {resultScreen}
+        <DiagnosticsScreen
+          attempt={attempt}
+          route={route}
+          debug={debug}
+          debugPending={debugPending}
+          debugError={debugError}
+          onBack={onBackToAnalysis}
+          />
+      </>
+    );
+  }
+
+  if (view === 'analysis') {
+    return (
+      <>
+        {resultScreen}
+        <AnalysisScreen
+          presentation={presentation}
+          attempt={attempt}
+          route={route}
+          journey={journey}
+          debug={debug}
+          debugPending={debugPending}
+          debugError={debugError}
+          pathAnalyticsPending={pathAnalyticsPending}
+          pathAnalyticsError={pathAnalyticsError}
+          pathAnalyticsUnavailable={pathAnalyticsUnavailable}
+          onRetryPathAnalytics={onRetryPathAnalytics}
+          segmentsLoad={segmentsLoad}
+          onRetrySegments={() => setRetryNonce((value) => value + 1)}
+          highlightedSegmentKey={highlightedSegmentKey}
+          onSelectSegment={(key) => setSegmentKeyState({ attemptId: attempt.id, key })}
+          onBack={onBackToResult}
+          onOpenDiagnostics={onViewDiagnostics}
+          />
+      </>
+    );
+  }
+
+  return resultScreen;
 }
+
+const fillStyle = { flex: 1 } as const;
+const hiddenStyle = { display: 'none' } as const;

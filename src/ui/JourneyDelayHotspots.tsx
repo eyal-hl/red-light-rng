@@ -9,7 +9,7 @@ import {
 } from '../domain/delay-hotspots';
 import { formatAttemptStamp, formatElapsed } from '../domain/duration';
 import type { JourneyHotspotsState } from '../product/journey-navigation';
-import { SecondaryButton } from './primitives';
+import { Chip, SecondaryButton } from './primitives';
 import { styles } from './styles';
 
 const MAX_LISTED_CONTRIBUTIONS = 8;
@@ -24,18 +24,6 @@ export function hotspotTrendLabel(trend: HotspotTrend): string {
   const word =
     trend.direction === 'worse' ? 'Waiting more lately' : trend.direction === 'better' ? 'Waiting less lately' : 'Steady lately';
   return `${word}: last 30 days ${recent} per pass vs ${allTime} all-time`;
-}
-
-function OrderChip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={[styles.toggleChip, selected ? styles.toggleChipSelected : null]}
-    >
-      <Text style={styles.toggleChipText}>{label}</Text>
-    </Pressable>
-  );
 }
 
 export function JourneyDelayHotspots({
@@ -99,8 +87,8 @@ export function JourneyDelayHotspots({
           ) : (
             <View onLayout={(event) => onListLayout?.(event.nativeEvent.layout.y)}>
               <View style={styles.statsViewRow}>
-                <OrderChip label="Worst total" selected={order === 'total'} onPress={() => onChangeOrder('total')} />
-                <OrderChip
+                <Chip label="Worst total" selected={order === 'total'} onPress={() => onChangeOrder('total')} />
+                <Chip
                   label="Most frequent"
                   selected={order === 'frequency'}
                   onPress={() => onChangeOrder('frequency')}
@@ -119,7 +107,11 @@ export function JourneyDelayHotspots({
                 />
               ))}
               {ranked.length > HOTSPOT_DEFAULT_VISIBLE_COUNT ? (
-                <Pressable accessibilityRole="button" onPress={onToggleExpanded}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={onToggleExpanded}
+                  style={{ minHeight: 48, justifyContent: 'center' }}
+                >
                   <Text style={styles.kicker}>
                     {expanded ? 'SHOW FEWER' : `SHOW ALL ${ranked.length}`}
                   </Text>

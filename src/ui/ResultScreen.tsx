@@ -39,6 +39,9 @@ export type ResultScreenProps = {
   onViewAnalysis: () => void;
   onRetryPathAnalytics?: () => void;
   segments?: CompetitiveSegmentsService;
+  /** The shared segment view failed to load: a partial / corrected hero depends on it. */
+  segmentsFailed?: boolean;
+  onRetrySegments?: () => void;
   onApplyStartCorrection?: (attemptId: string, checkpointId: string) => void;
   onRevertStartCorrection?: (attemptId: string) => void;
   onChangeMode?: (mode: TransportationMode) => void;
@@ -69,6 +72,8 @@ export function ResultScreen({
   onViewAnalysis,
   onRetryPathAnalytics,
   segments,
+  segmentsFailed = false,
+  onRetrySegments,
   onApplyStartCorrection,
   onRevertStartCorrection,
   onChangeMode,
@@ -183,6 +188,12 @@ export function ResultScreen({
             onApply={onApplyStartCorrection}
             onRevert={onRevertStartCorrection}
           />
+        </View>
+      ) : null}
+
+      {segmentsFailed && onRetrySegments && (presentation.mode === 'partial' || presentation.mode === 'corrected') ? (
+        <View style={sectionGap}>
+          <ErrorState title="Segment result could not be loaded" onRetry={onRetrySegments} retryLabel="Retry" />
         </View>
       ) : null}
 

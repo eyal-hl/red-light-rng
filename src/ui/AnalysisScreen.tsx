@@ -184,21 +184,24 @@ export function AnalysisScreen({
   ];
 
   return (
-    <Screen scrollEnabled={pageScrollEnabled}>
-      <ScreenHeader
-        title="Analysis"
-        subtitle={analysisHeaderSummary(presentation)}
-        onBack={onBack}
-        trailing={
-          <SecondaryButton
-            label="Diagnostics"
-            accessibilityLabel="Open technical diagnostics"
-            width="inline"
-            onPress={onOpenDiagnostics}
-          />
-        }
-      />
-
+    <Screen
+      scrollEnabled={pageScrollEnabled}
+      header={
+        <ScreenHeader
+          title="Analysis"
+          subtitle={analysisHeaderSummary(presentation)}
+          onBack={onBack}
+          trailing={
+            <SecondaryButton
+              label="Diagnostics"
+              accessibilityLabel="Open technical diagnostics"
+              width="inline"
+              onPress={onOpenDiagnostics}
+            />
+          }
+        />
+      }
+    >
       {pathAnalyticsPending ? <LoadingState label="Loading path analytics…" /> : null}
       {!pathAnalyticsPending && pathAnalyticsError ? (
         <ErrorState

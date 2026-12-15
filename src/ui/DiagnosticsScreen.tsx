@@ -42,9 +42,11 @@ export function DiagnosticsScreen({ attempt, route, debug, debugPending, debugEr
   }));
 
   return (
-    <Screen>
-      <ScreenHeader title="Technical diagnostics" subtitle="Measurement details for support and debugging." onBack={onBack} />
-
+    <Screen
+      header={
+        <ScreenHeader title="Technical diagnostics" subtitle="Measurement details for support and debugging." onBack={onBack} />
+      }
+    >
       {debugPending ? <LoadingState label="Loading debug trace…" /> : null}
       {!debugPending && debugError ? <ErrorState title="Trace could not be loaded" message={debugError} /> : null}
       {!debugPending && !debugError && !debug ? <Text style={note}>No diagnostic trace is available for this attempt.</Text> : null}

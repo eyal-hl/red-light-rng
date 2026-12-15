@@ -10,6 +10,7 @@ import {
   CORRECTION_PENDING_MESSAGE,
   CORRECTION_UNAVAILABLE_MESSAGE,
   COMPARISON_PENDING_MESSAGE,
+  COMPARISON_UNAVAILABLE_MESSAGE,
   SEGMENT_RESULT_PENDING_MESSAGE,
   analysisHeaderSummary,
   competitiveSegmentRow,
@@ -510,5 +511,77 @@ describe('result presentation: analysis header and wiring', () => {
     const source = readFileSync('src/ui/result-presentation.ts', 'utf8');
     assert.doesNotMatch(source, /react-native|expo-|sqlite|workspace|persistence|tracking\//);
     assert.doesNotMatch(source, /rankAttempts|computeRank|\.sort\(|reduce\(/);
+  });
+});
+
+describe('result presentation: non-valid partials and never-loading sources (stage 6)', () => {
+  it('a completed checkpoint partial that is not valid gets an honest status, no time, no record, no share', () => {
+    for (const validity of ['pending', 'unranked'] as const) {
+      const attempt = partialAttempt('j', T0 + 100_000, T0 + 442_000, { id: 'p2', validity });
+      const p = selectResultPresentation(input(attempt, { segments: segmentsView({ rows: [row({ pbStatus: 'new_pb', rank: 1 })] }) }));
+      assert.equal(p.mode, 'incomplete', validity);
+      assert.notEqual(p.status.label, 'Completed', validity);
+      assert.equal(p.status.label, validity === 'pending' ? 'Result pending' : 'Not an official run');
+      assert.equal(p.scopeLabel, 'Partial run');
+      assert.equal(p.hero.state, 'none');
+      assert.equal(p.hero.state === 'none' ? p.hero.message : 'x', null, 'no official time claim');
+      assert.equal(p.record.kind, 'none');
+      assert.equal(p.record.trophy, false);
+      assert.ok(p.incompleteMessage);
+      assert.equal(p.share.shareable, false);
+    }
+  });
+
+  it('a corrected full run that is not valid shows no corrected time either', () => {
+    const attempt = fullAttempt({
+      id: 'a1',
+      startedAtMs: T0,
+      finishedAtMs: T0 + 442_000,
+      startCorrection: correction(),
+      validity: 'unranked',
+    });
+    const p = selectResultPresentation(
+      input(attempt, {
+        segments: segmentsView({
+          correction: { checkpointName: 'Junction', competitiveMs: 342_000, recordedMs: 442_000, state: 'applied', unavailableMessage: null },
+        }),
+      }),
+    );
+    assert.equal(p.mode, 'incomplete');
+    assert.equal(p.scopeLabel, 'Corrected start');
+    assert.equal(p.hero.state, 'none');
+    assert.equal(p.record.kind, 'none');
+  });
+
+  it('a valid partial is unchanged (still Completed with the measured time)', () => {
+    const p = selectResultPresentation(input(CHECKPOINT_PARTIAL, { segments: segmentsView() }));
+    assert.equal(p.mode, 'partial');
+    assert.equal(p.status.label, 'Completed');
+    assert.equal(p.hero.state === 'time' ? p.hero.ms : null, 342_000);
+  });
+
+  it('full run: comparison says loading while the headline load is pending, unavailable once it settled without a journey', () => {
+    const pending = selectResultPresentation(input(FULL, { journey: null }));
+    assert.equal(pending.record.statusLine, COMPARISON_PENDING_MESSAGE);
+    const settled = selectResultPresentation(input(FULL, { journey: null, journeySettled: true }));
+    assert.equal(settled.record.kind, 'unavailable');
+    assert.equal(settled.record.statusLine, COMPARISON_UNAVAILABLE_MESSAGE);
+    assert.notEqual(settled.record.statusLine, COMPARISON_PENDING_MESSAGE);
+    assert.equal(settled.hero.state, 'time', 'the official time never waits on the comparison');
+  });
+
+  it('partial without any segment source never loads forever: nothing claimed, time kept', () => {
+    const p = selectResultPresentation(input(CHECKPOINT_PARTIAL, { segmentsAbsent: true }));
+    assert.equal(p.hero.state, 'time');
+    assert.equal(p.record.kind, 'unavailable');
+    assert.equal(p.record.statusLine, null);
+    assert.notEqual(p.record.statusLine, SEGMENT_RESULT_PENDING_MESSAGE);
+  });
+
+  it('corrected without any segment source fails closed instead of "Checking the corrected start…" forever', () => {
+    const p = selectResultPresentation(input(CORRECTED, { segmentsAbsent: true }));
+    assert.equal(p.hero.state, 'none');
+    assert.equal(p.hero.state === 'none' ? p.hero.message : null, CORRECTION_UNAVAILABLE_MESSAGE);
+    assert.equal(p.record.kind, 'unavailable');
   });
 });

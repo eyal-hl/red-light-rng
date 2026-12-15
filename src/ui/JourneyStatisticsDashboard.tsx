@@ -3,6 +3,7 @@ import { Pressable, Text, View, type StyleProp, type TextStyle } from 'react-nat
 import { formatAttemptStamp, formatElapsed, formatSignedDelta } from '../domain/duration';
 import type { JourneyDepartureGroup, JourneyDepartureGrouping } from '../domain/journey-departure';
 import type { JourneyPoolStatistics, JourneyTrendPoint } from '../domain/journey-statistics';
+import { Chip } from './primitives';
 import { styles } from './styles';
 
 export type JourneyStatsView = 'overall' | 'weekday' | 'time-of-day';
@@ -52,26 +53,6 @@ function JourneyTrendSparkline({ points }: { points: JourneyTrendPoint[] }) {
         </View>
       ))}
     </View>
-  );
-}
-
-function StatsViewChip({
-  label,
-  selected,
-  onPress,
-}: {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={[styles.toggleChip, selected ? styles.toggleChipSelected : null]}
-    >
-      <Text style={styles.toggleChipText}>{label}</Text>
-    </Pressable>
   );
 }
 
@@ -148,17 +129,17 @@ export function JourneyStatisticsDashboard({
     <View style={styles.statsSection}>
       <Text style={styles.sectionLabel}>STATISTICS</Text>
       <View style={styles.statsViewRow}>
-        <StatsViewChip
+        <Chip
           label="Overall"
           selected={view === 'overall'}
           onPress={() => onChangeView('overall')}
         />
-        <StatsViewChip
+        <Chip
           label="Weekday"
           selected={view === 'weekday'}
           onPress={() => onChangeView('weekday')}
         />
-        <StatsViewChip
+        <Chip
           label="Time of day"
           selected={view === 'time-of-day'}
           onPress={() => onChangeView('time-of-day')}

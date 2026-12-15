@@ -13,7 +13,7 @@ describe('attempt result wait map', () => {
     const explanationIndex = source.indexOf('<ResultExplanationBlock');
     const movementIndex = source.indexOf('<MovementBreakdownBlock');
     const waitingIndex = source.indexOf('<WaitingVsPbBlock');
-    const screenStart = source.indexOf('<Screen ');
+    const screenStart = source.indexOf('<Screen\n');
     const screenEnd = source.lastIndexOf('</Screen>');
     assert.ok(mapIndex >= 0, 'AnalysisScreen must render RouteMap');
     assert.ok(chartIndex >= 0, 'AnalysisScreen must render GhostDeltaChart');
@@ -25,7 +25,7 @@ describe('attempt result wait map', () => {
       mapIndex < chartIndex && chartIndex < explanationIndex && explanationIndex < movementIndex && movementIndex < waitingIndex,
       'map, chart, explanation, movement and waiting stay in page order',
     );
-    assert.match(source, /<Screen scrollEnabled=\{pageScrollEnabled\}>/);
+    assert.match(source, /<Screen\s+scrollEnabled=\{pageScrollEnabled\}\s+header=\{/);
     assert.match(source, /onScrubChange=\{\(active\) => setPageScrollEnabled\(!active\)\}/);
     assert.match(source, /cameraGesturesEnabled=\{false\}/);
     // The daily result never mounts the heavy analysis or any diagnostic value.
@@ -150,7 +150,7 @@ describe('attempt result wait map', () => {
     const screen = readFileSync('src/ui/AnalysisScreen.tsx', 'utf8');
     const chart = readFileSync('src/ui/GhostDeltaChart.tsx', 'utf8');
     const chartIndex = screen.indexOf('<GhostDeltaChart');
-    const screenStart = screen.indexOf('<Screen ');
+    const screenStart = screen.indexOf('<Screen\n');
     const screenEnd = screen.lastIndexOf('</Screen>');
     assert.ok(chartIndex >= 0, 'AnalysisScreen must render GhostDeltaChart');
     assert.ok(
