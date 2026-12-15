@@ -1,9 +1,11 @@
 import { StyleSheet } from 'react-native';
 
+import { colors } from './theme';
+
 export const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: '#111111',
+    backgroundColor: colors.bg,
   },
   content: {
     paddingTop: 56,
@@ -11,20 +13,20 @@ export const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   kicker: {
-    color: '#9aa0a6',
+    color: colors.textMuted,
     fontSize: 12,
     fontWeight: '700',
     letterSpacing: 1.4,
     marginBottom: 8,
   },
   title: {
-    color: '#f5f5f5',
+    color: colors.text,
     fontSize: 26,
     fontWeight: '700',
     marginBottom: 8,
   },
   subtitle: {
-    color: '#c5c8ce',
+    color: colors.textSoft,
     fontSize: 16,
     lineHeight: 22,
     marginBottom: 20,
@@ -35,7 +37,7 @@ export const styles = StyleSheet.create({
     paddingBottom: 8,
   },
   editorSubtitle: {
-    color: '#c5c8ce',
+    color: colors.textSoft,
     fontSize: 15,
     lineHeight: 21,
     marginBottom: 4,
@@ -64,7 +66,7 @@ export const styles = StyleSheet.create({
     paddingBottom: 40,
   },
   sectionLabel: {
-    color: '#9aa0a6',
+    color: colors.textMuted,
     fontSize: 12,
     fontWeight: '700',
     letterSpacing: 1.1,
@@ -74,7 +76,7 @@ export const styles = StyleSheet.create({
     marginTop: 8,
   },
   emptyText: {
-    color: '#9aa0a6',
+    color: colors.textMuted,
     fontSize: 15,
     lineHeight: 22,
     marginBottom: 8,
@@ -85,13 +87,13 @@ export const styles = StyleSheet.create({
     marginBottom: 6,
   },
   mutedText: {
-    color: '#9aa0a6',
+    color: colors.textMuted,
     fontSize: 14,
     lineHeight: 20,
     marginBottom: 12,
   },
   warningText: {
-    color: '#e6c07b',
+    color: colors.caution,
     fontSize: 14,
     marginTop: 8,
     marginBottom: 8,
@@ -104,21 +106,21 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   errorText: {
-    color: '#f07178',
+    color: colors.danger,
     fontSize: 14,
     marginTop: 8,
     marginBottom: 8,
   },
   card: {
-    backgroundColor: '#1b1b1b',
+    backgroundColor: colors.surface,
     borderRadius: 12,
     padding: 16,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: '#1b1b1b',
+    borderColor: colors.surface,
   },
   cardTitle: {
-    color: '#f5f5f5',
+    color: colors.text,
     fontSize: 18,
     fontWeight: '700',
     marginBottom: 4,
@@ -138,10 +140,10 @@ export const styles = StyleSheet.create({
     height: 16,
     borderRadius: 4,
     borderWidth: 2,
-    borderColor: '#f5f5f5',
+    borderColor: colors.text,
   },
   cardMeta: {
-    color: '#9aa0a6',
+    color: colors.textMuted,
     fontSize: 14,
   },
   actions: {
@@ -157,15 +159,15 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   primaryButton: {
-    backgroundColor: '#2e7d4f',
+    backgroundColor: colors.primaryFillLegacy,
   },
   secondaryButton: {
-    backgroundColor: '#2a2a2a',
+    backgroundColor: colors.surfaceRaised,
     borderWidth: 1,
-    borderColor: '#444444',
+    borderColor: colors.separator,
   },
   dangerButton: {
-    backgroundColor: '#8a2f2f',
+    backgroundColor: colors.dangerFill,
   },
   placeDeleteButton: {
     marginTop: 12,
@@ -177,7 +179,7 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   cardDangerText: {
-    color: '#f07178',
+    color: colors.danger,
     fontSize: 13,
     fontWeight: '700',
     letterSpacing: 0.6,
@@ -201,9 +203,9 @@ export const styles = StyleSheet.create({
     minHeight: 48,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#444444',
-    backgroundColor: '#1b1b1b',
-    color: '#f5f5f5',
+    borderColor: colors.separator,
+    backgroundColor: colors.surface,
+    color: colors.text,
     paddingHorizontal: 14,
     fontSize: 16,
     marginBottom: 16,
@@ -218,16 +220,16 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 8,
-    backgroundColor: '#1b1b1b',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: '#444444',
+    borderColor: colors.separator,
   },
   modeChipSelected: {
     borderColor: '#4fc3f7',
     backgroundColor: '#163042',
   },
   modeChipText: {
-    color: '#f5f5f5',
+    color: colors.text,
     fontSize: 14,
     fontWeight: '600',
   },
@@ -237,11 +239,11 @@ export const styles = StyleSheet.create({
     marginBottom: 8,
   },
   statLabel: {
-    color: '#9aa0a6',
+    color: colors.textMuted,
     fontSize: 15,
   },
   statValue: {
-    color: '#f5f5f5',
+    color: colors.text,
     fontSize: 15,
     fontWeight: '600',
   },
@@ -264,7 +266,7 @@ export const styles = StyleSheet.create({
     marginTop: 12,
   },
   radiusLabel: {
-    color: '#9aa0a6',
+    color: colors.textMuted,
     fontSize: 14,
     marginBottom: 8,
   },
@@ -278,18 +280,18 @@ export const styles = StyleSheet.create({
     marginBottom: 0,
   },
   radiusUnit: {
-    color: '#f5f5f5',
+    color: colors.text,
     fontSize: 16,
     fontWeight: '600',
   },
   recordingDot: {
-    color: '#f07178',
+    color: colors.danger,
     fontSize: 16,
     fontWeight: '700',
     marginBottom: 8,
   },
   goldText: {
-    color: '#e6c07b',
+    color: colors.caution,
     fontSize: 13,
     fontWeight: '700',
     letterSpacing: 1.1,
@@ -300,12 +302,12 @@ export const styles = StyleSheet.create({
     fontWeight: '700',
   },
   deltaSlower: {
-    color: '#f07178',
+    color: colors.danger,
     fontSize: 15,
     fontWeight: '700',
   },
   deltaNeutral: {
-    color: '#f5f5f5',
+    color: colors.text,
     fontSize: 15,
     fontWeight: '700',
   },
@@ -315,7 +317,7 @@ export const styles = StyleSheet.create({
     marginBottom: 8,
   },
   splitHeaderText: {
-    color: '#9aa0a6',
+    color: colors.textMuted,
     fontSize: 12,
     fontWeight: '700',
     letterSpacing: 1.1,
@@ -324,7 +326,7 @@ export const styles = StyleSheet.create({
     marginBottom: 12,
   },
   splitConnector: {
-    color: '#9aa0a6',
+    color: colors.textMuted,
     fontSize: 14,
     marginBottom: 4,
   },
@@ -343,16 +345,16 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderRadius: 8,
-    backgroundColor: '#1b1b1b',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: '#444444',
+    borderColor: colors.separator,
   },
   toggleChipSelected: {
     borderColor: '#4fc3f7',
     backgroundColor: '#163042',
   },
   toggleChipText: {
-    color: '#f5f5f5',
+    color: colors.text,
     fontSize: 14,
     fontWeight: '600',
   },
@@ -363,7 +365,7 @@ export const styles = StyleSheet.create({
     marginBottom: 16,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#444444',
+    borderColor: colors.separator,
     backgroundColor: '#121212',
   },
   segment: {
@@ -387,7 +389,7 @@ export const styles = StyleSheet.create({
     textAlign: 'center',
   },
   segmentTextSelected: {
-    color: '#f5f5f5',
+    color: colors.text,
   },
   pbBadge: {
     color: '#7dcea0',
@@ -425,13 +427,13 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: '#1b1b1b',
+    backgroundColor: colors.surface,
     borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 10,
     marginBottom: 8,
     borderWidth: 1,
-    borderColor: '#1b1b1b',
+    borderColor: colors.surface,
   },
   waitDuration: {
     color: '#ffcc80',
@@ -439,14 +441,14 @@ export const styles = StyleSheet.create({
     fontWeight: '700',
   },
   waitLocation: {
-    color: '#c5c8ce',
+    color: colors.textSoft,
     fontSize: 14,
     marginLeft: 12,
     flexShrink: 1,
     textAlign: 'right',
   },
   waitComparisonMore: {
-    color: '#f07178',
+    color: colors.danger,
   },
   waitComparisonLess: {
     color: '#7dcea0',
@@ -466,24 +468,24 @@ export const styles = StyleSheet.create({
     marginBottom: 4,
   },
   explanationDuration: {
-    color: '#f5f5f5',
+    color: colors.text,
     fontSize: 15,
     fontWeight: '700',
   },
   explanationChildDuration: {
-    color: '#c5c8ce',
+    color: colors.textSoft,
     fontSize: 14,
     fontWeight: '700',
   },
   explanationLabel: {
-    color: '#c5c8ce',
+    color: colors.textSoft,
     fontSize: 15,
     marginLeft: 12,
     flexShrink: 1,
     textAlign: 'right',
   },
   explanationChildLabel: {
-    color: '#9aa0a6',
+    color: colors.textMuted,
     fontSize: 13,
     marginLeft: 12,
     flexShrink: 1,
@@ -520,7 +522,7 @@ export const styles = StyleSheet.create({
     height: 148,
     marginTop: 4,
     marginBottom: 8,
-    backgroundColor: '#1b1b1b',
+    backgroundColor: colors.surface,
     borderRadius: 10,
     overflow: 'hidden',
   },
@@ -534,14 +536,14 @@ export const styles = StyleSheet.create({
   ghostChartZeroLine: {
     position: 'absolute',
     height: 2,
-    backgroundColor: '#c5c8ce',
+    backgroundColor: colors.textSoft,
     opacity: 0.85,
   },
   ghostChartCrosshair: {
     position: 'absolute',
     width: 1,
     marginLeft: -0.5,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: colors.text,
     opacity: 0.7,
   },
   ghostChartYLabel: {
@@ -556,7 +558,7 @@ export const styles = StyleSheet.create({
     position: 'absolute',
   },
   ghostChartAxisText: {
-    color: '#9aa0a6',
+    color: colors.textMuted,
     fontSize: 11,
     fontWeight: '600',
   },
@@ -569,9 +571,9 @@ export const styles = StyleSheet.create({
     marginTop: 12,
     padding: 12,
     borderRadius: 10,
-    backgroundColor: '#1b1b1b',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: '#333333',
+    borderColor: colors.separator,
   },
   debugSampleNav: {
     flexDirection: 'row',
@@ -591,7 +593,7 @@ export const styles = StyleSheet.create({
   checkpointCard: {
     borderLeftWidth: 4,
     borderLeftColor: '#ffb300',
-    backgroundColor: '#1b1b1b',
+    backgroundColor: colors.surface,
     borderRadius: 8,
     padding: 12,
     marginTop: 8,
@@ -600,7 +602,7 @@ export const styles = StyleSheet.create({
     backgroundColor: '#262626',
   },
   sourceBadge: {
-    color: '#c5c8ce',
+    color: colors.textSoft,
     fontSize: 11,
     fontWeight: '700',
     letterSpacing: 1,

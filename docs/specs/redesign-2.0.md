@@ -1,0 +1,455 @@
+# Red Light RNG 2.0 — redesign design specification
+
+Issue: #85 (one issue, one PR, staged commits). Baseline: main including #82 competitive checkpoints / post-run start correction and #84 shareable result cards.
+Status of this document: stage 0 deliverable. Stages 1-6 are implemented by different agents who rely on this file; if reality contradicts it, fix the document in the same commit and say so in the commit message.
+
+Everything here is **presentation and navigation only**. Tracking, GPS acceptance, background service, official timing, PB/ranking, segment derivation, correction overlay, route-variant algorithms, schema, migrations, backup format, persistence, permissions, signing, app ID and credentials are out of scope and must not change. Source line references are against the stage-0 baseline (`src/ui/AppRoot.tsx` 2407 lines); they drift as stages land, so search by symbol name when a number is stale.
+
+Contents: 1 Design brief, 2 Shared visual system, 3 Current-app inventory, 4 Old to new mapping, 5 Mock elements not applicable, 6 Wireframes, 7 Stage plan and ownership, 8 Cross-cutting rules, 9 Risks and open questions.
+
+---
+
+## 1. Design brief (condensed from the approved issue)
+
+Goal: a daily flow that feels like a premium personal fitness / racing-game performance app. **Performance first, analysis second, diagnostics third.** Today the post-trip result looks like a debug screen with the official time buried; fix that without losing any capability.
+
+### 1.1 Visual direction (dark-first)
+- Backgrounds `#111111`; restrained surfaces `#1e1e1e` / `#232323`; separators `#333333`; white primary text; muted gray secondary text.
+- Green `#4ade80` = primary action, success, genuine improvement. Amber = waiting / caution / stale / partial. Red = actual failure or destructive only.
+- One dominant metric per screen. Sparse, purposeful cards. Numbers and timers use tabular numerals.
+- Meaning is never colour alone: always icon/glyph + text (see `StatusBadge`).
+- Must work with Android safe areas, status/nav bars, keyboard, small displays, large fonts, contrast, 48dp touch targets and scrolling. Dark-first only: no new theme setting. The repo currently has no appearance setting (no `useColorScheme` / `Appearance` use); `app.json` has `userInterfaceStyle: "light"` which is outside this redesign (app.json is not edited by this work).
+
+### 1.2 Sections A–H (what each area must do)
+- **A Main navigation.** Three root destinations: **Start | Journeys | Settings** in a bottom bar on root screens. Deeper screens use contextual back. Armed / active / result flows are focused (no tab switching distraction). Preserve recovery, deep-link, Android hardware back, restoration of navigation state, and access to an unfinished attempt or pending result. No second START path; never require choosing a destination before ordinary START.
+  - Start → armed/active → result → analysis → diagnostics.
+  - Journeys → directional journey/mode dashboard → board/segment selector → leaderboard/history → attempt result/analysis; route variants, route analytics and checkpoint configuration reachable contextually.
+  - Settings → saved places, transportation modes, tracking/timing settings, data/recalculation, backup/export/import, developer tools. Reorganise only existing supported settings; no placeholders; do not implement backlog #36/#37/#44.
+- **B Start / Home.** Header `RED LIGHT RNG`, then "Ready to go?" with real location/readiness status. Transportation-mode card (persisted mode). Competitive-start card: ordinary full flow by default, optional Start at checkpoint where eligible (keep proximity suggestion + manual override). Large green START dominant. Compact last-attempt summary (time, journey, PB delta / rank only if available). Recent result opens details. Real GPS/permission/setup/error states stay clear. Maps of current location and saved places/checkpoints stay accessible in the start/armed flow as today; no fabricated route/destination.
+- **C Armed / active.** Canonical state label (waiting for departure / active / other actual states); origin → ? until destination known. A big elapsed display only where a trustworthy presentation timer can be derived from existing canonical timestamps; distinguish elapsed from official result. Map of current location plus actual recorded trace / place / checkpoint markers; never predictive routes or progress. Compact state messages; checkpoint "passed" only from valid actual evidence, never a new detector. Cancel / End & Inspect / recovery stay reachable with existing guards. No raw GPS counters on the default surface. Background/locked-screen operation and permissions exactly preserved.
+  - **DEC-002 (accepted):** ARMED may keep the interactive current-location map (pan, zoom, recenter). The ACTIVE map/trace is passive, non-interactive (no gestures, no controls), non-required, never obstructs status/Cancel/End & Inspect, and is unmounted while the app is backgrounded or the screen is locked. The elapsed display is passive and glanceable, derived from canonical timestamps (as `RecordingScreen` derives it today), must not tick or re-render while backgrounded or locked, and no recording/timing/finish behaviour may depend on it. No live splits, checkpoint buttons or new active-run interactions.
+- **D Completed result (highest priority).** First viewport, no scrolling, normal Android size/text: completed status, effective competitive route name, Full/Partial label when needed, **large official competitive time**, genuine PB/delta and rank when valid; concise first-run / unranked / pending / unavailable states otherwise. Genuine PB gets a restrained trophy/record treatment; non-PB gets neutral comparison, no fake celebration. For partials / corrected starts the HERO is the measured effective segment duration; never the original full recorded duration; recorded vs effective provenance lives in secondary details. Potential full-route estimate = visually distinct secondary card (best-case, typical, actual PB, sample count / insufficient-data), clearly hypothetical, never an official PB, not a confidence interval. Supporting distance/map/performance only if reliable and relevant; never label full recorded distance as segment distance. **Change competitive start** discoverable for eligible completed full attempts, plus valid undo/revert (also from historical details), preserving preview/confirmation, eligibility, interlocks, no double counting, unavailable states and raw timing; hero/estimates/actions refresh after apply/revert. Share (#84) stays easy to reach, keeping its canonical privacy/preview/export flow. View analysis = separate intentional action. Done/Back immediately actionable, never blocked by analytics or scrolling; prefer sticky bottom Done / Share. In history context use real back, not dismissal to home. DNF/DNS/invalid/unavailable/pending: concise honest states, no fabricated rank/PB, existing details/actions reachable, no SHARE for ineligible results.
+- **E Journeys list and dashboard.** List: compact journey/mode cards with primary PB, attempts count, last result or truthful trend only where supported; never merge incompatible modes/directions/boards. Dashboard: route title, one prominent selector Full route / available checkpoint segments; the selected board drives hero PB, rank/median/count, history, leaderboard and charts consistently; never reuse a full-route trend on a segment; keep full-route default, directional pools, weekday/time filters, stale/unavailable segment state and manual recalculation affordance. Compact top-leaderboard preview + link to full history. Route variants, heatmaps, recurring waits, analytics and the competitive checkpoint editor reachable here. Keep competitive checkpoints and analytics/path-variant checkpoints distinct.
+- **F History / leaderboard.** Result-first rows (time, date/time, PB/rank/delta where meaningful), Chronological / Ranked control, existing weekday/time-of-day filters, #80 canonical rank, full-vs-partial eligibility, partial rows with segment-board provenance, navigation to the exact original attempt. Keep hide/delete DNF actions with their confirmation/undo. Keep filter/selection/scroll when returning from detail where practical. No new ranking computation.
+- **G Run analysis / route analytics.** Separate deliberate analysis screen: compact header (route/time/record state), existing interactive map, measured movement/wait breakdown, stops and splits when supported, existing path variants / comparisons / traffic / wait / heatmap features at proper scope. Corrected/partial runs respect analytics exclusions. Preserve one colour per route (no chopped strips), recurring-wait visibility controls, map interactions. Lazy-load heavy analytics with independent loading/error/retry states; never block back/done.
+- **H Settings / diagnostics.** Groups: Your world (places, modes), Tracking (GPS/timing: only existing relevant settings), Data (recalculate history/segments, backup/export/import), App/Advanced. Checkpoint config also reachable from the journey. Independent inbound/outbound radii, manual resumable jobs, progress/cancel/retry/interlocks, backups unchanged. A separate **Technical diagnostics** screen reachable from run analysis/detail overflow and the existing developer-tools entry; all existing diagnostic fields preserved; never in the normal daily result.
+
+### 1.3 Non-negotiables
+- Presentation/navigation only (list at top of this document). Upgrade compatibility with installed data.
+- No new paid services; no new dependencies unless genuinely needed and approved. Stage 0 added none.
+- Thin presentation selectors/adapters may reuse existing domain outputs. Anything that needs a new calculation or reveals a missing feature must be deferred or raised for an owner decision.
+- Do not use real location/trip traces as design fixtures; use synthetic data.
+- No fake data features; no non-functional placeholders (see section 5).
+- No merge, no physical-QA claims by agents.
+
+---
+
+## 2. Shared visual system (stage 0, in code)
+
+Files: `src/ui/theme.ts` (pure tokens + helpers, no RN import, unit tested in `tests/ui-theme.test.ts`), `src/ui/primitives.tsx` (components), `src/ui/styles.ts` (legacy shared StyleSheet, now fed from the tokens).
+
+### 2.1 Tokens (`theme.ts`)
+| Token | Value | Use |
+|---|---|---|
+| `colors.bg` | `#111111` | app background |
+| `colors.surface` / `surfaceRaised` | `#1e1e1e` / `#232323` | cards / raised, inputs, selected |
+| `colors.separator` | `#333333` | hairlines, outlines |
+| `colors.text` / `textSoft` / `textMuted` | `#ffffff` / `#c5c8ce` / `#9aa0a6` | primary / body copy / secondary (all AA on all three surfaces, asserted in tests) |
+| `colors.primary` + `onPrimary` | `#4ade80` + `#052e16` | primary action, success, genuine improvement; dark text ON green |
+| `colors.primaryFillLegacy` | `#2e7d4f` | fill behind WHITE text for un-migrated screens (`styles.primaryButton`); remove once no legacy screen uses it |
+| `colors.caution` + `onCaution` | `#fbbf24` + `#2b1d00` | waiting, stale, partial, caution |
+| `colors.danger` / `dangerFill` | `#f87171` / `#b42318` | failure text / destructive fill with white text |
+| `colors.info` | `#4fc3f7` | neutral accent (restore links) |
+| `spacing` | xxs2 xs4 sm8 md12 lg16 xl20 xxl24 xxxl32 huge48 | 4dp base; `SCREEN_GUTTER` = 20 |
+| `radii` | sm8 md12 lg16 pill | |
+| `MIN_TOUCH_TARGET` | 48 | every pressable primitive; `TAB_BAR_HEIGHT` 64 |
+| `typography` | hero 56/800, display 34, title 24, heading 18, body 16, bodyStrong, caption 14, label 12 (uppercase, `LABEL_LETTER_SPACING` 1.2), button 16 | `heroFontSizeFor(text)` shrinks long times (`1:07:21`) and never goes below `display` |
+| `TABULAR_NUMS` | `['tabular-nums']` | any time/number that changes or is compared |
+| `STATUS_TONES` | success / caution / danger / neutral / info with glyph `✓ ! ✕ • i`, spoken prefix, fg/bg | `statusAccessibilityLabel(tone, label)` |
+| `resolveScreenInsets` | Android: `StatusBar.currentHeight` (fallback 24) + 24 bottom allowance; iOS 50/20 | see 2.3 |
+| `ROOT_TABS` | `start` Start `▶`, `journeys` Journeys `⌁`, `settings` Settings `⚙` | vocabulary only |
+
+Sizes are `sp`: layouts must use `minHeight`, never fixed heights around text, and wrap or truncate with `numberOfLines` plus an accessible full label for long place/route names.
+
+### 2.2 Primitives (`primitives.tsx`) — use these, do not re-style per screen
+| Component | Notes |
+|---|---|
+| `Screen` | Dark container with top inset; `scroll` (default true), sticky `footer` (pinned above bottom inset or tab bar, never scrolls: Done / Share / START live here), `tabBar` slot, `noTopInset`, `contentStyle`, `keyboardShouldPersistTaps` default `handled` |
+| `ScreenHeader` | `kicker`, `title` (accessibility header), `subtitle`, `onBack` (renders a 48dp `‹ Back` target), `trailing` |
+| `Card` | variants `default raised outlined accent caution`; `onPress` makes the whole card one target |
+| `Row` | label / detail / tabular `value` / leading / trailing, optional `onPress` (48dp), `separator`, `valueTone` |
+| `SectionHeader` | uppercase label + trailing slot |
+| `PrimaryButton` / `SecondaryButton` / `DangerButton` | `size="large"` for START; `width` fill/inline; always pass `disabled` for busy; destructive actions keep their existing confirmation |
+| `Chip`, `ChipRow` | filter/mode; selected = green outline + check glyph + `accessibilityState.selected` |
+| `SegmentedControl` | equal-width single select (Chronological/Ranked, Full route/Segments) with radio semantics |
+| `StatValue` | `size` hero/display/heading/body, `label`, `tone`, tabular numerals, single line with auto-shrink, explicit `accessibilityLabel` for ambiguous values. **`hero` is for the one dominant metric per screen.** |
+| `StatusBadge` | glyph + text pill by tone; never colour only |
+| `EmptyState`, `ErrorState` (with Retry), `LoadingState` | independent, non-blocking sections; must never cover or disable Back/Done |
+| `BottomTabBar` | presentation only: `activeTab`, `onSelect`, `disabled`; tab roles + selected state; stage 1 wires routing and decides visibility |
+| `useScreenInsets` | the inset hook used by `Screen` and the tab bar |
+
+### 2.3 Insets (decision and risk)
+`react-native-safe-area-context` is **not** installed (not in `package.json`, absent from `node_modules`). Adding a dependency was out of scope, so insets are approximated from RN core: `StatusBar.currentHeight` (Android) plus conservative bottom allowances. Legacy screens still use the hard-coded `styles.content.paddingTop: 56`. **Stage 1 must verify edge-to-edge behaviour on an emulator/device** (status bar overlap, three-button vs gesture navigation bar, keyboard) before relying on the allowance; if inadequate, raise the dependency question to the orchestrator rather than silently adding it.
+
+### 2.4 Legacy `styles.ts`
+Neutral palette values (`#111111 #1b1b1b #333333 #444444 #f5f5f5 #9aa0a6 #c5c8ce #f07178 #e6c07b #2e7d4f #2a2a2a #8a2f2f`) now read from tokens, so old screens already share the dark tokens with no behaviour change (cards `#1b1b1b`→`#1e1e1e`, danger/caution slightly brighter). Style names are unchanged (`tests/attempt-result-map.test.ts` greps some). Not touched: map colours, per-route variant colours, `AttemptScreen`'s local status colours, other literals. When a stage migrates a screen to primitives, delete the legacy style names it no longer uses (but never rename ones other screens still consume).
+
+---
+
+## 3. Current-app inventory (baseline)
+
+### 3.1 Router / state machine (`src/ui/AppRoot.tsx`)
+One `useState<AppScreen>` (`AppRoot.tsx:131-141`), `screenRef` mirror (`:213-216`), no navigator library, no stack: each handler hard-codes the next screen. `AppScreenKind` is in `src/ui/system-back.ts:1-17`.
+
+| Kind | Payload | Rendered (AppRoot) | Component |
+|---|---|---|---|
+| `loading` | | `:1972-1977` | inline text + startup stage label |
+| `init-error` | | `:1978-2000` | inline kicker/title/body, error, **TRY AGAIN** (`retryBootstrap :553`) |
+| `home` | | `:2001-2087` | `HomeScreen` + `CheckpointStartPanel` as `startPanel` |
+| `places` | | `:2088-2109` | `PlacesScreen` (+ `HistoryRecalculationPanel`) |
+| `place-editor` | `placeId \| null` | `:2110-2144` | `PlaceEditorScreen` |
+| `settings` | | `:2145-2164` | `SettingsScreen` |
+| `recording` | | `:2165-2180` | `RecordingScreen` (path-variant recording) |
+| `review` | `sessionId` | `:2181-2200` | `ReviewScreen` (save/discard recorded path variant) |
+| `journey` | `pool` | `:2201-2239` | `JourneyDetailScreen` or `JourneyLoadingShell` (`:148-159`) |
+| `checkpoints` | `pool` | `:2240-2255` | `CheckpointsScreen` (+ `SegmentRecalculationPanel`) |
+| `detail` | `routeId` | `:2256-2274` | `RouteDetailScreen` (a path variant) |
+| `attempt` | | `:2275-2291` | `AttemptScreen` (armed / active) |
+| `attempt-result` | | `:2292-2330` | `AttemptResultScreen` (just-finished) |
+| `history` | `pool` | `:2331-2354` | `HistoryScreen` or `JourneyLoadingShell` |
+| `attempt-detail` | `pool, attemptId, returnTo?: 'journey', segmentKey?` | `:2355-2390` | `AttemptResultScreen doneLabel="BACK"` |
+| `editor` | `routeId` | `:2391`-end | `CourseEditorScreen` (path-variant course editor) |
+
+Types: `AppScreen` union `AppRoot.tsx:131`. `JourneyPoolId = {originPlaceId, destinationPlaceId, transportationMode}` (directional + mode pool).
+
+### 3.2 Startup, recovery and lifecycle (must survive the redesign untouched in behaviour)
+- Startup (`:567-615`): `startAppStartup` runs preparePersistence → recoverTracker → reconcileAttempts → loadHome → reconcilePendingAttempts with a watchdog; failure → `init-error` (retry bumps `startupNonce`). `applyStartupSnapshot :503-551` priority: **active/armed attempt → `attempt`; pending attempt result → `attempt-result`; active recording → `recording`; pending recording → `review`; else `home`.** This is the "unfinished attempt / pending result" access the issue requires; the shell must keep this precedence and must not show tabs over those.
+- Resume (`:649-679`): on `AppState` becoming `active`: `workspace.recover()`, `refreshHome()`, then the same precedence; a result is reopened only if `resumeMayReopenAttempt(...)` allows (do not reopen one the user already closed).
+- Timers: `:609-616` 1 s `getTrackingState()` while `recording`; `:618-647` **1 s `processActiveAttemptWithStartZoneStatus()` while `attempt`** (feeds status, GPS readiness, live map, origin name, and **transitions to the result when the attempt finishes**). These are not purely presentational: do not gate or throttle the `attempt` poll as part of "elapsed display" work without proving the finish transition / foreground processing is unchanged. `RecordingScreen.tsx:236-241` has its own 1 s `setInterval` for `nowMs` (elapsed + stale-fix age) that is **not AppState-gated**.
+- Hardware back (`:1915-1955`, `system-back.ts`): table in 3.7.
+- Result session gating (`resultSessionRef`, result-session helpers in `src/product/attempt-result-load.ts`): request ids / tokens guard stale async results across screens. Any new result/analysis/diagnostics screens must reuse `showAttemptResult` and the same gate; never fork loading.
+
+### 3.3 Services/effects AppRoot owns that screens depend on
+`refreshHome :251` (snapshot fan-out: places, journeys, incomplete, hiddenIncomplete, activeMode, pendingRecording, canStartNewRecording, canStartAttempt, failedReconciliationAttemptId); `loadJourney/commitJourneyLoad` with token + `activeJourneyPoolRef` guard; `showAttempt :359`; `showAttemptResult :391` (shell result immediately, then `loadAttemptResultSecondary` debug + path analytics in background, then `analyzeJourneyHeadline`); `applyPathAnalyticsUpdate` (cancelled / error / skipped / unavailable / ready); deferred hotspot hydration effect `:1348-1373` (only after `journeySnapshotReady`); `segmentsRefreshKey` bump on checkpoint/correction changes.
+
+### 3.4 Per-screen inventory: controls, dialogs, settings, filters, maps, edge states
+
+**HomeScreen** (`HomeScreen.tsx`, 284 lines)
+- Header `RED LIGHT RNG` / `Start a journey` (`:76-77`); mode line is a button to Settings (`:78-83`).
+- Pending/unsaved recording card button → `openReview` (`:85-96`), text differs interrupted vs unsaved.
+- **START** (`:98-107`) disabled when `busy || !canStartAttempt`; helper copy differs when no active places (`:108-118`, "Create saved places…").
+- `startPanel` slot: `CheckpointStartPanel` (`:120`).
+- JOURNEYS list (`:122-144`): card per pool, title, mode icon+label, `PB`, `N ranked`; empty text; tap → `onOpenJourney`.
+- INCOMPLETE list (`:146-162`) with open + **HIDE** (confirm via Alert `AppRoot:1026-1039`, `HIDE_INCOMPLETE_*`); collapsible **HIDDEN INCOMPLETE · n** with **RESTORE** (`:164-195`).
+- `failedReconciliationAttemptId` card with **RETRY** (`:197-213`, `AppRoot:2062-2083`).
+- Error text (`:215`).
+- Bottom actions: **PLACES** (`:218-225`), **SETTINGS** (`:226-233`), **RECORD PATH VARIANT** (`:234-241`, disabled by `!canStartNewRecording`).
+- Edge states: no places, no journeys, busy, `canStartAttempt=false`, pending recording, failed reconciliation.
+
+**CheckpointStartPanel** (`CheckpointStartPanel.tsx`, 187 lines; rendered only when `workspace.segments`)
+- Renders nothing if no journey of the active mode has checkpoints (`:91`). Journey chips when several (`:98-112`), nearest-journey + location-based suggestion (`:73-84`, position read once via `getCurrentPosition`, failures = no suggestion), option chips Full route / Start at <checkpoint> (`:119-136`, manual override), "BOARDS THIS RUN COUNTS ON" preview (`:153-168`), **START AT <NAME>** (`:172-179`, disabled by busy/!canStartAttempt), "Full route uses the normal START above" (`:183`).
+- No map is rendered in this panel despite USER_FLOW describing one (documentation drift; do not invent one in the redesign: "maps … remain accessible as they are now").
+
+**AttemptScreen** (`AttemptScreen.tsx`, 208 lines) — armed + active in one screen
+- Kicker/title vary: armed/active × full/partial (`:97-102`); partial armed copy (`:105-107`); active shows `Origin → ?` and `Started automatically at HH:MM:SS` (`:110-116`).
+- Armed only: GPS readiness row + start-zone row (`StatusRow`, dot colour + text; states waiting/poor/good, inside/outside/locating) (`:119-131`).
+- `AttemptLiveMap` (`:133-137`): armed = interactive (280 high, recenter control), active = passive 170 high; foreground-only via `useForegroundAppState`; paused note while backgrounded; tile-failure fallback (`src/map/AttemptLiveMap.tsx:37-46, 112, 146, 227, 306-340`). DEC-002 enforcement lives there (`liveMapInteractivity`).
+- "You can lock your phone…" note; error; **END & INSPECT** and **Cancel** (`:140-157`), disabled by busy. Hardware back = End & Inspect.
+- No elapsed timer exists today.
+
+**AttemptResultScreen** (`AttemptResultScreen.tsx`, 1268 lines) — result, history detail and diagnostics all in one scroll
+Order of sections (competitive full result): header block `:901-` kicker `ATTEMPT COMPLETE/ENDED`, title (route), official time (`formatElapsed(official)`; `official = journey?.officialTimeMs ?? officialTimeMs(attempt)` so it shows immediately before analysis loads), `PB` badge, `± vs PB`, `± vs previous`, `Nth fastest of M` (`formatRankAmong`), `ResultExplanationBlock` (WHERE TIME WENT; availability states `no_comparison_target` / `headline_only` / empty / rows, linked rows select wait locations), path-analytics pending / error + **RETRY** / unavailable warning; `StartCorrectionPanel` (completed only, gated on `segments` + handlers); map pane `:962-` (RouteMap with reference path, zones, checkpoints, wait markers, recorded path, debug samples, official start/finish points, ghost preview point, segment highlight line colour `#ffb300`; page-scroll lock while scrubbing); `GhostDeltaChart` (focus eligible + ghost comparison); non-competitive branches `:1049-1066` (PARTIAL RUN / CORRECTED START copy; or DID NOT START / DID NOT FINISH / cancelled / abandoned subtitle via `incompleteSubtitle :107`); **PLACE TIMING DEBUG** panel (`PlaceDebugPanel :420`) with raw/accepted/poor-accuracy counts, origin candidate + overlap tie-break, departure samples/radial, qualifying departure, reconstructed start, per-destination eligibility/arrival, replay-radii note, armed/active timeout, end reason, engine lifecycle, per-sample card + PREV/NEXT; **TRACE DEBUG** (`DebugTracePanel :560`, path-variant trace: rejected by quality, progress min/max, start-zone evidence, `sawPreStart`, departure window, finish trigger, per-sample incl. accuracy/location/match/progress/distance/zones + PREV/NEXT); MOVEMENT (`MovementBreakdownBlock`: moving/waiting/stops, uncertain, coverage; wait rows selectable; non-displayable state); WAITING VS PB (`WaitingVsPbBlock`; unavailable reason); `AttemptSegmentsPanel` (SEGMENTS: rows with duration, pb status, rank/count/PB, selectable highlight, pending / stale / error / unconfigured); `PotentialRecordPanel` (partial/corrected completed only); TRANSPORTATION MODE chips (`onChangeMode`, reassigns pool); SPLITS (path-variant splits, GOLD, Sum of Best, PB, This run) or the PB / This run rows; Started / Finished times; error; `ShareCardPanel` (when share open); action row: **SHARE** (when `canShareAttempt` and not open), **HIDE INCOMPLETE** / **RESTORE INCOMPLETE**, **DONE** (or **BACK** in detail).
+- Hero for non-competitive completed partial/corrected (`AttemptResultScreen:1049-1058`): **there is no time shown in the header today**; the effective time exists in `AttemptSegmentsView.correction.competitiveMs` and `competitiveElapsedMs(attempt)` (`domain/attempt.ts:101`) and segment rows; the original `official` only exists for `isJourneyCompetitive` (full + valid).
+- Edge states: `debugPending` ("Loading debug trace…"), `debugError`, `pathAnalyticsPending/Error/Unavailable`, segment states, potential-record config-changed, correction `unavailable` with reason and block reason, stale evidence, DNS/DNF/cancelled/abandoned, hidden-incomplete.
+- Props that must stay wired: `onDone`, `doneLabel`, `onRetryPathAnalytics`, `onHideIncomplete`, `onRestoreIncomplete`, `onChangeMode`, `segments`, `deriveSegmentsIfMissing` (only on the just-finished screen), `initialSegmentKey`, `onApplyStartCorrection`, `onRevertStartCorrection`, `originName`, `destinationName`.
+
+**StartCorrectionPanel** (146 lines): renders nothing unless offer/applied/unavailable. Offer: "COMPETITIVE START", counted-from line, **CHANGE COMPETITIVE START** toggle, block reason warning, option rows (`Started from X` + suffix duration + summary) → Alert confirm (`startCorrectionConfirmMessage`) → apply. Applied/unavailable: "COMPETITIVE START · CORRECTED", started-from + effective time or "Correction evidence unavailable", recorded start provenance, **REVERT TO ORIGINAL START** → Alert confirm. Loads async; fails closed (renders nothing).
+**AttemptSegmentsPanel** (106 lines), **PotentialRecordPanel** (78 lines: config-changed, hypothetical header, pbLine, sampleLine, rows best-case/typical/…, disclaimer), **ShareCardPanel** (111 lines: preview card, map-include `Switch` default off, privacy note, **SHARE IMAGE**, **CLOSE**, failure/unavailable messages; offline PNG via `ShareCard`/`expo-share-card-gateway`).
+
+**JourneyDetailScreen** (348 lines; the directional dashboard)
+Back `← JOURNEYS` (it actually goes to Home today), title, mode; map slot (`DeferredMapSlot` → `RouteMap`: path variants as coloured lines, start/finish zones, wait markers / heat, selection); PB / Last / Attempts rows; `JourneySegmentBoards` (when `segments` and checkpoints exist); `JourneyStatisticsDashboard` (STATISTICS: overall / weekday / time-of-day views, trend sparkline, group cards open filtered history); wait view switch (recurring list vs heatmap); `JourneyDelayHeat` (DELAY HEATMAP: frequency / total waiting chips, legend, summary card, "VIEW RECURRING WAIT DETAILS"); `JourneyDelayHotspots` (RECURRING WAITS: order chips Worst total / Frequent, expand/collapse, cards with per-attempt links → opens attempt-detail with `returnTo:'journey'`); PATH VARIANTS cards (colour swatch, attempts, variant PB, typical) → `detail`; last 3 history cards; **HISTORY** (primary) and **CHECKPOINTS & SEGMENTS** (secondary). Loading shell + error when journey missing ("This journey is no longer available" → home). Hotspots hydrate only after the shell is ready.
+**JourneySegmentBoards** (166 lines): SEGMENTS chips (Full route + each segment with counts), stale-results warning button → checkpoints, selected-board card (title, count/PB/median), weekday/time-of-day chips (All + groups), Ranked / Newest chips, entries (rank, PB/ties PB, source label, date, time) → `onOpenAttempt(attemptId, boardKey)`; empty message with recalculate hint. Renders nothing without a checkpoint config.
+**JourneyStatisticsDashboard**, **JourneyWaitViewSwitch**, **JourneyDelayHeat**, **JourneyDelayHotspots**: as above, pure presentation of existing analyses.
+
+**HistoryScreen** (167 lines): `← JOURNEY`, title, "Attempt history", `JourneyStatisticsDashboard` with group selection (selecting a group sets `groupFilter`; `Clear group`), **Chronological / Ranked** chips (`historyMode`), rows (stamp, `time · PB | Nth`, unavailability reason warning) → `onOpenHistoryAttempt`; empty text; PARTIAL RUNS section (never ranked) with provenance (`label`, `from <checkpoint>`, time, `recorded` for corrected). **HIDE/RESTORE for DNF is done on the attempt detail (`AttemptResultScreen` HIDE INCOMPLETE) and on Home INCOMPLETE; history rows themselves have no delete action.** `historyMode`/`groupFilter` live in AppRoot (`:283-284`), reset in `onOpenHistory`/`onOpenGroupAttempts`; returning from detail goes through `loadJourney` again (list scroll is not preserved today).
+
+**CheckpointsScreen** (408 lines): `← JOURNEY`, locked-editing warning (`lockReason`), map (rings, checkpoints, start/finish, tap to place/move), legend, start/finish cards, checkpoint cards (name input, radius input, ▲ / ▼ reorder, MOVE ON MAP, DELETE → Alert), **ADD ON MAP**, **USE MY LOCATION**, validation issues, SEGMENTS THIS CREATES preview, impact warning / no-impact note, **SAVE CHECKPOINTS** (Alert confirm with impact warning), **DISCARD CHANGES**, `SegmentRecalculationPanel` (preview/confirm, RECALCULATE SEGMENTS, RESUME, CANCEL RECALCULATION, RETRY FAILED (n), CONFIRM / NOT NOW, interlock errors for open run and running history job). Competitive checkpoints only; distinct from path-variant checkpoints in `CourseEditorScreen`.
+
+**RouteDetailScreen** (187 lines, path variant): `← JOURNEY`, name, mode, map, name `TextInput`, stats (Variant PB, Last, compatible attempts, Sum of Best, Distance, Checkpoints), error, **SAVE NAME**, **EDIT COURSE**, **ARCHIVE PATH VARIANT** (Alert), **DELETE PATH VARIANT** (Alert; only `kind==='explicit'`). **CourseEditorScreen** (333 lines): map editing of path-variant start/finish/checkpoints (ADD CHECKPOINT HERE / PLACE HERE / DISCARD TAP / CANCEL MOVE, marker cards, radius inputs, checkpoint name, DELETE CHECKPOINT, validation reason), **SAVE COURSE**, **CANCEL**; back = cancel.
+
+**PlacesScreen** (149 lines): `← HOME`, active place cards (name, departure/arrival radii, open editor, **DELETE PERMANENTLY** → count-aware Alert `AppRoot:1848-1874`), collapsible ARCHIVED, `HistoryRecalculationPanel` (preview/confirm, RECALCULATE HISTORY, RESUME, CANCEL, RETRY FAILED, interlock with open run; offered prominently after a radius/centre change via `radiiJustChanged`), **+ NEW PLACE**. **PlaceEditorScreen** (177 lines): name input, map tap to set centre with departure/arrival rings + legend, Departure radius / Arrival radius inputs (independent, `parseZoneRadiusInput`), **USE CURRENT LOCATION**, **SAVE PLACE**, **ARCHIVE** (Alert; editing only), **DELETE PERMANENTLY**, **CANCEL**; save refused while a run is armed/active.
+**SettingsScreen** (142 lines): `← HOME`, TRANSPORTATION MODE chips (`setActiveTransportationMode`, persisted), DATA: privacy warning, **Export backup** (Alert confirm `BACKUP_EXPORT_CONFIRM_*`), **Restore backup** (file picker → BACKUP PREVIEW card with counts, replace warning, **RESTORE_CONFIRM_LABEL**, Cancel), notice, error. Only shown when `backupService` exists. **There are no GPS/timing/tracking settings today; the "Tracking" group has nothing to hold except links (radii are per-place in the place editor).**
+**RecordingScreen** (98 lines) / **ReviewScreen** (142 lines): path-variant recording. Recording: elapsed, GPS points, health warnings (first fix / stale age / lastWarning / lastError), **FINISH RECORDING**, **END AND REVIEW PARTIAL RECORDING** (only when stale/error), **Cancel**; back = cancel. Review: map, distance/recorded/GPS points, warnings, name input, mode chips, **SAVE ROUTE** (disabled until valid), **DISCARD**, back.
+
+### 3.5 Dialogs / confirmations (all `Alert.alert`; keep exact copy sources)
+Hide incomplete (`AppRoot:1028`); export backup (`:1251`); permanent place deletion (`:1857`, count-aware); archive place (`:2124`); checkpoint delete / save (`CheckpointsScreen:159, 188`); path-variant archive / delete (`RouteDetailScreen:46, 61`); start-correction confirm / revert (`StartCorrectionPanel:62, 73`). In-screen confirmations (not Alerts): restore-backup preview card, history-recalculation and segment-recalculation confirm cards.
+
+### 3.6 Edge states catalogue (every one needs a design in its screen)
+App: loading + startup stage; init-error with retry. Home: no places, no journeys, `canStartAttempt=false`, `canStartNewRecording=false`, pending/interrupted recording, incomplete/hidden incomplete, failed reconciliation, error. Armed: GPS waiting/poor/good, start zone locating/inside/outside, tiles unavailable, map paused in background, no saved places. Active: map passive/paused/fallback. Result: shell before analysis, pending debug, pending/error/unavailable path analytics, headline-only / no-comparison explanation, movement not displayable, waiting comparison unavailable, segments pending/stale/unconfigured/error, potential record config-changed/unavailable, correction offer/applied/unavailable/blocked, first run (no PB delta), PB, non-PB, DNS, DNF, cancelled, abandoned, hidden incomplete, share ineligible reasons (`ShareCardNotShareableReason`: not_completed, not_valid, not_competitive, analysis_pending, time_unavailable, correction_evidence_unavailable). Journey: loading shell, missing journey, no checkpoints, stale segments (needs recalculation), empty board, hotspots loading/error/empty, heat unavailable. History: empty, filtered empty, unavailable attempt reason, partial section. Settings: no backupService, restore preview, notice/error, running recalculation jobs.
+
+### 3.7 Hardware back table (`system-back.ts:42-77`, wired `AppRoot:1915-1955`)
+loading/init-error/home → not handled (OS default: exits). places/settings/journey/review → `leaveToHome`. place-editor → places. detail → journey (or home). recording → **cancel recording**. editor → cancel editor (back to detail). history → journey. attempt → **End & Inspect**. attempt-result → acknowledge (Done). attempt-detail → history (or journey when `returnTo==='journey'`). checkpoints → journey. `tests/system-back.test.ts` locks this; stage 1 changes it deliberately and updates the test with the same truthful semantics for every focused flow (armed/active/result back behaviour is preserved verbatim).
+
+---
+
+## 4. Old → new mapping
+
+Stage column = owner stage (section 7). "Keep" = behaviour/copy identical; only the container changes.
+
+| Old (file:line) | New destination | Stage | Notes |
+|---|---|---|---|
+| `home` screen shell (`HomeScreen`) | **Start tab** | 1 shell / 4 content | stage 1 hosts the unchanged `HomeScreen` content inside the shell; stage 4 restyles |
+| START button `HomeScreen:98` | Start: dominant green START (`PrimaryButton size=large`) | 4 | same `onStartAttempt`, same disabled rule |
+| Header `Start a journey` | `RED LIGHT RNG` kicker + "Ready to go?" + real readiness | 4 | readiness must come from existing signals (`canStartAttempt`, active place count, permission/GPS state already available). Do not add polling to Start |
+| Mode line → Settings `:78` | Transportation-mode card on Start (persisted mode; change inline via chips or link to Settings) | 4 | same `setActiveTransportationMode` |
+| `CheckpointStartPanel` | Start: "Competitive start" card (default Full route; Start at checkpoint where eligible) | 4 | keep suggestion, override, boards preview, START AT; ordinary START unchanged |
+| JOURNEYS list `HomeScreen:122` | **Journeys tab** list | 1 (move) / 3 (restyle) | |
+| Pending recording card `:85` | Start: attention card | 4 | opens `review` |
+| INCOMPLETE / HIDDEN INCOMPLETE `:146-195` | Start: "Needs attention" section (compact) | 4 | keep HIDE/RESTORE + Alert, open → result |
+| Failed reconciliation card `:197` | Start: attention card | 4 | keep RETRY |
+| PLACES button `:218` | **Settings → Your world → Places** | 1 (link) / 5 | |
+| SETTINGS button `:226` | Settings tab (root) | 1 | |
+| RECORD PATH VARIANT `:234` | Journeys tab header action (global action; disabled rule `canStartNewRecording`) | 1 (keeps working from wherever Start still hosts it) / 3 | also keep reachable from journey Path variants section if it fits; must stay reachable after every stage |
+| Last-attempt summary (new) | Start compact card | 4 | source: most recent result already derivable from `journeys`/`incomplete`/a thin selector over existing `getAttempt`/summary data. If no cheap source exists, show nothing (do not invent) |
+| `attempt` armed UI `AttemptScreen` | **Armed screen** (focused, no tabs) | 4 | keep GPS readiness + start-zone rows (now as `StatusBadge`), interactive map, END & INSPECT, Cancel, lock note |
+| `attempt` active UI | **Active screen** (focused) | 4 | origin → ?, started time, passive map, optional elapsed (AppState-gated), END & INSPECT, Cancel |
+| 1 s attempt poll `AppRoot:618` | unchanged | 4 | do not change cadence/gating without proof (see 3.2) |
+| `RecordingScreen` 1 s interval | gate on `AppState` (inactive/background → clear interval; resume → restart) | 4 | planning note; path-variant recording only |
+| Result header/hero (`AttemptResultScreen:901-`) | **Result screen** hero | 2 | first viewport |
+| `+/- vs PB`, vs previous, rank | Result hero secondary line / rank chip | 2 | same `journey` fields |
+| PB badge | Result record treatment (restrained trophy glyph + text) | 2 | only `journey.isPb` |
+| `ResultExplanationBlock` | Analysis: "Where time went" | 2 | |
+| path-analytics pending/error/unavailable | Result: small independent status line + Analysis section | 2 | retry kept, never blocks Done |
+| `StartCorrectionPanel` | Result: "Change competitive start" row (full completed eligible) / "Revert" (corrected); also on history detail | 2 | alerts + service calls unchanged |
+| map pane, GhostDeltaChart | Analysis screen | 2 | interactions unchanged (`cameraGesturesEnabled=false` on the result map today: preserve, then re-evaluate in Analysis only if currently interactive elsewhere) |
+| MOVEMENT, WAITING VS PB | Analysis | 2 | |
+| SEGMENTS panel | Result (headline row for partial) + Analysis list | 2 | |
+| `PotentialRecordPanel` | Result: distinct secondary card (partial/corrected) | 2 | |
+| TRANSPORTATION MODE chips on result | Result secondary section ("Change mode") or Analysis overflow | 2 | `onChangeMode` unchanged; reassign semantics preserved |
+| SPLITS / Sum of Best / GOLD | Analysis | 2 | |
+| Started / Finished rows | Result secondary details | 2 | |
+| PB / This run rows | Result hero comparison | 2 | |
+| PLACE TIMING DEBUG + TRACE DEBUG | **Technical diagnostics screen** | 2 | all fields kept; entry from Analysis overflow; Settings → Advanced entry in stage 5 |
+| `ShareCardPanel` + SHARE | Result sticky footer secondary (eligible only) | 2 | `canShareAttempt` unchanged; preview opens as today |
+| HIDE / RESTORE INCOMPLETE | Result (DNS/DNF states) secondary action | 2 | |
+| DONE / BACK | Result sticky footer primary | 2 | Done keeps `resultExitDestination` (journey dashboard for pooled attempts, else Start); history context uses real back |
+| `attempt-detail` | Same Result screen in history context, BACK = proper back | 2 / 3 | `returnTo`, `segmentKey` preserved |
+| `JourneyDetailScreen` | **Journey dashboard** | 3 | |
+| Full route / segment selector | One prominent `SegmentedControl`/chips | 3 | drives hero PB, rank/median/count, history, leaderboard, charts consistently |
+| PB / Last / Attempts rows | Dashboard hero stats for the selected board | 3 | full route: existing values; segment: board summary only |
+| STATISTICS + weekday/time-of-day | Dashboard filters | 3 | |
+| Top leaderboard preview (3 history cards) | Compact leaderboard preview + "See all" | 3 | rows from existing ranked rows; no new ranking |
+| HISTORY button | Dashboard link / full History screen | 3 | |
+| `HistoryScreen` | **History / Leaderboard** | 3 | keep modes, filters, partial section, nav to exact attempt |
+| Wait view switch, DELAY HEATMAP, RECURRING WAITS | Dashboard "Route analytics" section | 3 | lazy/deferred hydration preserved |
+| PATH VARIANTS cards → `RouteDetailScreen` | Dashboard "Route variants" | 3 | colours preserved |
+| CHECKPOINTS & SEGMENTS → `CheckpointsScreen` | Dashboard "Checkpoints" action (+ Settings link not required) | 3 | |
+| `CheckpointsScreen`, `SegmentRecalculationPanel` | unchanged content, new primitives | 3 | |
+| `RouteDetailScreen`, `CourseEditorScreen` | restyle only | 3 | |
+| Review/Recording | restyle only (focused, no tabs) | 3 (or 6) | recording keeps hardware-back = cancel |
+| `PlacesScreen`, `PlaceEditorScreen` | Settings → Your world → Places | 5 | keep radii, archive/delete, recalc panel |
+| `HistoryRecalculationPanel` | Settings → Data → Recalculate history (and still after radius change in Places) | 5 | job semantics untouched |
+| Mode chips in `SettingsScreen` | Settings → Your world → Transportation mode | 5 | |
+| Export / Restore backup + preview card | Settings → Data | 5 | |
+| Developer tools / debug entry | Settings → App/Advanced → Technical diagnostics entry only if a global entry exists | 5 | there is no global developer-tools screen in the baseline; link only to the diagnostics of the last/selected attempt if feasible, otherwise do not add a placeholder |
+| `loading`, `init-error` | restyle (no tabs) | 1 | keep TRY AGAIN |
+
+### 4.1 Result state matrix (stage 2 contract)
+| State | Hero | Secondary | Actions |
+|---|---|---|---|
+| Full, genuine PB | `formatElapsed(official)` + record treatment | `-Δ vs previous PB` (existing `deltaVsPbMs`/`deltaVsPreviousMs` semantics), `Rank r/N` | Done, Share, View analysis, Change competitive start (if eligible) |
+| Full, not PB | official time | neutral `+Δ vs PB`, rank | same |
+| Full, first run / unranked | official time | "First run" or "Unranked" text only; no PB delta | same |
+| Full, analysis pending | official time from `officialTimeMs(attempt)` immediately | "Loading…" line | Done always enabled; Share absent until eligible |
+| Full corrected | `correction.competitiveMs` / `competitiveElapsedMs(attempt)` (effective) | "Corrected start from X"; recorded full time in details (`correction.recordedMs`) | Revert to original start |
+| Partial (checkpoint start) | `competitiveElapsedMs(attempt)` | `Partial run` label; segment PB/rank only from `AttemptSegmentsView.rows` (`pbStatus`, rank/eligibleCount); never full-route PB/rank | Share when eligible; potential-record card |
+| Correction evidence unavailable | no time claim beyond existing text | existing "evidence unavailable" message | Revert still offered per service |
+| DNS / DNF / cancelled / abandoned | status title (`incompleteAttemptLabel`) | `incompleteSubtitle` text; no rank/PB | Hide/Restore incomplete, Done; no Share |
+| Stale segments | hero unaffected | `SEGMENTS_STALE_MESSAGE` badge | |
+
+---
+
+## 5. Mock elements NOT applicable (do not build; no backing data or out of scope)
+
+- Fabricated routes, predicted destinations, progress bars toward a destination, ETA, "x% complete", live split deltas, checkpoint-passed buttons or any new checkpoint detector.
+- Illustrative numbers from the issue (Work → Home 07:21, 24s faster, Rank 1/28, 06:42, best 7:07 / median 7:22 / PB 7:45): examples only. Real values come from existing outputs.
+- Any chart, trend, comparison or heat visual without an existing data source; reusing a full-route trend on a segment board.
+- "Confidence interval" wording for the potential-record estimate (explicitly forbidden).
+- Notification feedback / shortcuts (#36, #37, #44), accounts, social/sharing beyond #84, cloud features, new ranking, new GPS/timing settings, a theme switcher, a "Tracking" settings group with sliders that have no backing setting.
+- A global "developer tools" screen: none exists in the baseline; do not fabricate one.
+- Last-attempt summary fields (PB delta / rank) when no existing cheap source provides them: omit rather than compute anew.
+- Mock tab icons from ChatGPT images: glyphs here are text; no icon library was approved.
+- Android "navigation bar colour/gesture" theming beyond what RN/Expo already do.
+
+---
+
+## 6. Wireframes (textual; `[ ]` = pressable, `{ }` = sticky footer, `(…)` = optional/conditional)
+
+Common: 20dp gutters, 16dp vertical rhythm, every pressable >= 48dp, long names wrap to 2 lines then ellipsize with full accessibility label. Root screens show the tab bar; focused flows (armed, active, result, review, recording, editors) do not.
+
+### 6.1 Start (root, tab bar visible)
+```
+RED LIGHT RNG
+Ready to go?                       [●] GPS ready / Locating… / Permission needed (StatusBadge + text)
+┌ Transportation mode ───────────┐
+│ 🛴 Scooter                [Change] │   (persisted mode; Change = chips inline or → Settings)
+└─────────────────────────────────┘
+(┌ Competitive start ─────────────┐   only when checkpoints exist for the mode
+ │ Full route (default)  |  Start at <checkpoint>  (suggested: …)
+ │ Boards this run counts on: …
+ │ [START AT <NAME>]
+ └─────────────────────────────────┘)
+          [        START        ]      PrimaryButton size=large, green, disabled when busy/!canStartAttempt
+(Last attempt  Work → Home · 7:21 · PB / Rank 3 of 28 →)   only with real data
+(Needs attention: Unsaved recording → · DID NOT FINISH [HIDE] · Retry failed attempt [RETRY])
+(Hidden incomplete · n ▸)
+[Start] [Journeys] [Settings]
+```
+States: no places → helper copy + link to Places; busy; `canStartAttempt=false` shows why (existing reason strings from `startAttempt`).
+
+### 6.2 Armed (focused)
+```
+ARMED  (· CHECKPOINT START)
+Waiting for start              | Waiting to leave <checkpoint>
+[! ] GPS: Waiting / Poor / Good        (StatusBadge tones caution/caution/success)
+[✓/✕/•] IN START ZONE — HOME / OUTSIDE START ZONE / LOCATING…
+┌ interactive map (280dp): current position, saved places with departure ring, Recenter ┐
+Put the phone away. Official timing starts after genuine departure from a saved place.
+You can lock your phone and put it in your pocket.
+{ [END & INSPECT]  [Cancel] }
+```
+### 6.3 Active (focused, DEC-002)
+```
+RUN ACTIVE (· CHECKPOINT START)
+Home → ?
+Started automatically at 08:42:13
+  08:31  ← optional passive elapsed (presentation only, from canonical startedAtMs, AppState-gated, labelled "Elapsed"; never "Official time")
+┌ passive map 170dp: no gestures/controls; unmounted when backgrounded ┐
+Put the phone away…
+{ [END & INSPECT]  [Cancel] }
+```
+### 6.4 Result (focused; first viewport = everything above the footer, no scroll)
+```
+✓ Completed                      (StatusBadge success)   [Full route | Partial run]
+Work → Home                       effective route name (or "Checkpoint 1 → Home")
+            07:21                 StatValue hero (official / effective competitive time)
+  🏆 Personal best · 0:24 faster than previous PB      (record treatment only if genuine)
+  Rank 1 of 28
+(Potential full-route record  best 7:07 · typical 7:22 · actual PB 7:45  — hypothetical, not awarded)
+(Change competitive start ›)   |   (Corrected from <checkpoint> · [Revert to original start])
+(Analysis loading… / unavailable — never blocks)
+[View analysis ›]
+{ [DONE]  [Share] }               Done primary, Share secondary only when eligible
+```
+Non-competitive: status badge `✕ Did not finish` + one sentence + `[Hide incomplete]`, Done, no rank/PB. Secondary details (below fold, scroll): started/finished, recorded vs effective, change mode, segments list.
+### 6.5 Analysis (pushed from Result or history detail; back returns there)
+```
+‹ Back        Analysis                         [⋯ Diagnostics]
+Work → Home · 07:21 · PB (compact header)
+[ map: reference/recorded path, waits, ghost point, segment highlight ]   (existing interactions)
+[ ghost delta chart ]  (only when comparison exists)
+WHERE TIME WENT   rows (selectable → highlight on map)
+MOVEMENT          Moving / Waiting / stops list · uncertain · coverage
+WAITING VS PB     rows
+SEGMENTS          rows (selectable, highlight)
+SPLITS            (path variant) with GOLD / Sum of Best
+Each section: independent loading / error[Retry] / unavailable text.
+```
+### 6.6 Technical diagnostics (pushed from Analysis overflow / Settings advanced)
+```
+‹ Back   Technical diagnostics
+PLACE TIMING DEBUG  (all existing rows)  + sample card [PREV][NEXT]
+TRACE DEBUG         (all existing rows)  + sample card [PREV][NEXT]
+Map with debug samples (existing) · "Copy/export" only if the baseline supports it (it does not today: none found)
+```
+### 6.7 Journeys list (root)
+```
+Journeys                              [Record path variant]
+┌ Work → Home        🛴 Scooter ┐
+│ PB 7:21 · 28 attempts · last 7:45          (last = existing `lastTimeMs`)
+└────────────────────────────────┘
+Empty: "No journeys yet. Complete a START to see history here."
+[Start] [Journeys] [Settings]
+```
+Never merge pools of different mode/direction.
+### 6.8 Journey dashboard (pushed; back → Journeys)
+```
+‹ Journeys    Work → Home · 🛴 Scooter
+[ Full route | Seg A→B | Seg B→C … ]     one selector, drives everything below
+PB 7:21   Rank/Median/Count of selected board  (stale/unavailable badge → [Recalculate])
+[ map (journey map as today) ]
+Filters: [All] [weekday…] [time-of-day…]
+LEADERBOARD preview (top 3) … [See all history ›]
+Route analytics: [Recurring | Heatmap] …lazy
+Route variants: cards (colour swatch)  [Record path variant]
+[Checkpoints & segments]
+```
+### 6.9 History / Leaderboard (pushed)
+```
+‹ Journey    Work → Home — History
+[Chronological | Ranked]   filters (weekday / time-of-day, Clear)
+row: 07:21 · Fri 8 Aug 08:42 · 🏆 PB / #3 / +0:12     → opens exact attempt (result, history context)
+row: DID NOT FINISH · date                              (Unavailable reason line)
+PARTIAL RUNS (not ranked): Partial · from <checkpoint> · 06:42 (recorded 7:45)
+```
+### 6.10 Settings (root)
+```
+Settings
+YOUR WORLD     Places ›  (count)      Transportation mode: chips
+TRACKING       (only items that exist: e.g. "Place radii are set per place" → Places ›)   [no sliders]
+DATA           Recalculate history ›   Export backup   Restore backup (preview card)   notice/error
+APP / ADVANCED Technical diagnostics (only if a real entry point exists), app/schema version if available today (none: omit)
+[Start] [Journeys] [Settings]
+```
+Places and place editor are pushed screens (no tabs; keyboard-safe).
+
+---
+
+## 7. Stage plan, file ownership and serialization
+
+AppRoot changes are **serialized**: only one stage edits `src/ui/AppRoot.tsx` / `src/ui/system-back.ts` at a time. Parallel workers may only edit disjoint screen files and must hand AppRoot wiring to the stage owner. Every stage ends with `npm run lint`, `typecheck`, `test`, `build` green and **no capability unreachable** (a feature may live temporarily in its old place until its owning stage moves it).
+
+| Stage | Deliverable | Owns (may edit) | Must not edit |
+|---|---|---|---|
+| 0 | this spec, `theme.ts`, `primitives.tsx`, `styles.ts` token palette, `tests/ui-theme.test.ts` | those files | AppRoot, screens |
+| 1 Navigation shell | root tab state (Start/Journeys/Settings), `BottomTabBar` wired, tab visibility rules (hidden in armed/active/result/review/recording/editors/pushed screens), back-stack model replacing hard-coded `setScreen` destinations where needed, hardware-back table update, recovery precedence preserved, `Screen` adoption for `loading`/`init-error`; Journeys tab = existing journey list moved from Home; Settings tab = existing SettingsScreen + Places link; Home keeps START etc. | `AppRoot.tsx`, `system-back.ts`, `tests/system-back.test.ts`, new `src/ui/navigation.ts` (pure model + tests), tab placeholders only if they host real content | screen internals other than the minimal props to host them |
+| 2 Result / analysis / diagnostics | new `ResultScreen` (hero, sticky Done/Share), `AnalysisScreen`, `DiagnosticsScreen`; refactor of `AttemptResultScreen` into those by moving (not rewriting) existing blocks; presentation selectors in a new `src/ui/result-view.ts` (+tests: hero selection by state, share eligibility passthrough, correction→hero refresh, partial hero never original duration) | `AttemptResultScreen.tsx` (split), `StartCorrectionPanel`, `PotentialRecordPanel`, `ShareCardPanel`, `AttemptSegmentsPanel` presentation, new result/analysis/diagnostics files; minimal AppRoot wiring for 2 new screen kinds (serialized, coordinated) | domain/product/persistence |
+| 3 Journeys/history | Journeys list cards, dashboard (selector, hero stats, leaderboard preview), `HistoryScreen`, route variants, route analytics sections, checkpoint editor restyle, Record path variant entry, `RouteDetail`/`CourseEditor`/`Review`/`Recording` restyle | `JourneyDetailScreen`, `JourneySegmentBoards`, `JourneyStatisticsDashboard`, `JourneyDelay*`, `JourneyWaitViewSwitch`, `HistoryScreen`, `CheckpointsScreen`, `SegmentRecalculationPanel`, `RouteDetailScreen`, `CourseEditorScreen`, `ReviewScreen`, new `src/ui/journey-view.ts`; AppRoot only for history filter/selection restoration | ranking, `route-workspace` |
+| 4 Start / armed / active | Start composition, mode card, competitive start card, last-attempt summary (only with real source), attention cards, armed/active layout, optional passive elapsed (AppState-gated), `RecordingScreen` interval gating | `HomeScreen.tsx`, `CheckpointStartPanel.tsx`, `AttemptScreen.tsx`, `RecordingScreen.tsx`, `src/ui/elapsed.ts` (pure derive + AppState gate helper + tests); AppRoot only for props | `AttemptLiveMap` interactivity rules (DEC-002) except layout, tracking, 1 s attempt poll |
+| 5 Settings | grouped Settings (Your world / Tracking / Data / App-Advanced), Places + editor + recalc panel placement, backup/restore, diagnostics entry only if real | `SettingsScreen.tsx`, `PlacesScreen.tsx`, `PlaceEditorScreen.tsx`, `HistoryRecalculationPanel.tsx`; AppRoot wiring | backup/recalculation services |
+| 6 Polish & integration | large-font/small-screen pass, long names, contrast, touch targets, empty/error states, remove dead legacy styles/`primaryFillLegacy`, cross-screen QA checklist, final regression, perf comparison notes, docs (`USER_FLOW.md`, `ARCHITECTURE.md` UI notes; DEC addendum only if behaviour changed) | any UI file, docs | domain/persistence |
+
+Parallelism: stages 3, 4 and 5 touch disjoint screen files and may run in parallel **after** stage 1 merges into the branch, provided AppRoot edits are applied one at a time by the lead (stage owner prepares prop contracts; lead merges). Stage 2 depends on stage 1's navigation model (back/stack for result ↔ analysis ↔ diagnostics).
+
+Testing approach: the node runner cannot render RN. Put every decision in a pure module and test it (hero selection, tab visibility, back targets, elapsed derivation, filter/selection restoration, share eligibility passthrough). UI components stay thin. Visual QA needs an emulator/screenshot tooling; if unavailable, state the exact blocker (never equate source checks with visual QA).
+
+---
+
+## 8. Cross-cutting rules for every stage
+
+1. Reuse `showAttemptResult`, `loadJourney` and the result-session gates; never start a second loader for the same data. No duplicated fetches, no extra timers, no eager heavy analytics on tab switch (hotspots only after journey shell ready; segments boards already lazy).
+2. Done/Back/Cancel/End & Inspect are always actionable; loading/error sections are independent and never `disabled`-couple the footer.
+3. Destructive actions keep their existing confirmation and copy (section 3.5).
+4. Never show diagnostic values (raw samples, radii, end reasons, timing reconstruction) in the daily result; they move to Diagnostics intact.
+5. Partial/corrected: hero = effective competitive time; recorded duration only as provenance; no full-route rank/PB; full distance never labelled as segment distance.
+6. Status = glyph + text. Red only for failure. Green only for success/primary/genuine improvement.
+7. Keep existing accessibility labels where tests or QA depend on them; add labels for new icon-only controls.
+8. No new dependencies. If insets/gesture needs justify one, stop and escalate.
+9. Preserve the original Android application ID and EAS signing; do not touch `app.json`, `eas.json`, workflows.
+10. Do not claim physical Android or iOS validation.
+11. Synthetic fixtures only.
+
+## 9. Risks and open questions (for later stages / owner)
+
+1. **Insets**: no safe-area library; the allowance approach is unverified under edge-to-edge (Expo SDK 57 / RN 0.86). Verify in stage 1; escalate before adding a dependency. `app.json` `userInterfaceStyle: "light"` conflicts with a dark-first look for system UI (status bar style is set in code to light content); changing app.json is out of this issue's allowed scope without an explicit decision.
+2. **Done destination**: today Done on a pooled result lands on the journey dashboard (`resultExitDestination`), else home. In the new IA that means "Journeys tab → dashboard" for pooled attempts. Preserve; do not silently change to Start.
+3. **Hardware back on armed/active** = End & Inspect and on recording = cancel (existing). Redesign must keep them; consider a guard UI only if the owner asks.
+4. **Attempt poll coupling**: the 1 s `processActiveAttemptWithStartZoneStatus` effect both refreshes presentation and drives the finish transition while foreground. Gating or removing it is not a presentation change. The elapsed display must derive from `attempt.startedAtMs` and a gated local ticker, independent of this poll.
+5. **No global developer-tools / copy-export diagnostics** exist today; the issue's "existing developer-tools entry" and "copying/exporting debug info if currently supported" resolve to: diagnostics reachable from the result/analysis only. Do not invent export.
+6. **Last-attempt summary and Journeys-list "last result"/trend** need an existing cheap data source (`JourneyPoolSummary.lastTimeMs`, incomplete list, journeys). Verify `HomeSnapshot` before promising rank/delta on Start; omit otherwise.
+7. **History scroll/filter restoration** is not preserved today (`loadJourney` on return); "where practical" needs state lifted or the history screen kept mounted: stage 3 decision, document the result.
+8. **Result screen size**: `AttemptResultScreen` is 1268 lines with many local `useState`s keyed by attempt id; splitting must keep those keyed-by-attempt guards (selection, ghost, segment key, share, scroll lock) to avoid stale state across attempts.
+9. **Share on partial/corrected** depends on `AttemptSegmentsView` being loaded (`analysis_pending` otherwise); the new sticky footer must hide/disable Share exactly per `shareCardEligibility`.
+10. **Map weight**: RouteMap/AttemptLiveMap are expensive; keep `DeferredMapSlot`, mount maps only on screens that show them, and keep the active map unmounted in background (DEC-002).
+11. **`CheckpointStartPanel` has no map** though USER_FLOW says it does (doc drift). Keep as is; fix the doc in stage 6 or leave a note.
+12. The `statusDot` colours in `AttemptScreen` (`#7dcea0`, `#e0a458`, `#f07178`) are local literals not in the tokens; stage 4 replaces them with `StatusBadge`.
