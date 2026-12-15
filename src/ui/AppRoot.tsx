@@ -283,6 +283,16 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
   // Latest completed result (full OR partial/corrected) for the Start tab. Loaded asynchronously
   // after Home renders, read-only, and never awaited by START; stale loads are discarded.
   const homeVisible = screen.kind === 'home';
+  // Leaving Home drops the previous card so returning Home never labels a stale result as "Last attempt".
+  useEffect(() => {
+    if (!homeVisible) {
+      return;
+    }
+    return () => {
+      setLatestResult({ status: 'loading' });
+    };
+  }, [homeVisible]);
+
   useEffect(() => {
     if (!homeVisible) {
       return;

@@ -202,6 +202,16 @@ describe('Home wiring', () => {
     assert.match(home, /lastResultCard\(latestResult, journeys\)/);
   });
 
+  it('resets the last result to loading when Home is left so a stale card never shows on return', () => {
+    const effectAt = app.indexOf('const homeVisible = screen.kind');
+    const resetAt = app.indexOf("setLatestResult({ status: 'loading' });", effectAt);
+    const readyAt = app.indexOf("setLatestResult(source ? { status: 'ready', source } : { status: 'empty' });", effectAt);
+    assert.ok(effectAt > 0 && resetAt > effectAt && resetAt < readyAt);
+    const resetEffect = app.slice(app.lastIndexOf('useEffect(', resetAt), resetAt);
+    assert.match(resetEffect, /if \(!homeVisible\) \{\s*return;\s*\}\s*return \(\) => \{/);
+    assert.match(app.slice(resetAt, resetAt + 200), /\}, \[homeVisible\]\);/);
+  });
+
   it('opens the exact attempt shown on the card', () => {
     assert.match(home, /onPress=\{\(\) => onOpenLastAttempt\(last\.attemptId\)\}/);
   });
