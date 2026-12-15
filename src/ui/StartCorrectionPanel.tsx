@@ -38,6 +38,7 @@ export function StartCorrectionPanel({ service, attempt, busy, onApply, onRevert
   // The screen mounts this panel with a key that changes with the correction, so state never leaks.
   const [view, setView] = useState<StartCorrectionPanelView | null>(null);
   const [failed, setFailed] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
   const [open, setOpen] = useState(false);
   const correctionKey = attempt.startCorrection?.crossingAtMs ?? 'none';
 
@@ -54,11 +55,12 @@ export function StartCorrectionPanel({ service, attempt, busy, onApply, onRevert
     return () => {
       cancelled = true;
     };
-  }, [service, attempt.id, correctionKey]);
+  }, [service, attempt.id, correctionKey, retryCount]);
 
-  if (failed || !view || view.state === 'hidden') {
-    return null;
-  }
+  const retry = () => {
+    setFailed(false);
+    setRetryCount((count) => count + 1);
+  };
 
   const confirmApply = (option: StartCorrectionOption, originName: string) => {
     Alert.alert(
@@ -77,6 +79,31 @@ export function StartCorrectionPanel({ service, attempt, busy, onApply, onRevert
       { text: 'Revert', onPress: () => onRevert(attempt.id) },
     ]);
   };
+
+  // A failed load must not hide the only Revert action of a corrected run: show a retry card and keep
+  // Revert available (the service enforces the revert interlocks, so no preloaded blockReason is needed).
+  if (failed) {
+    return (
+      <Card variant="outlined" accessibilityLabel="Competitive start">
+        <View style={{ marginBottom: spacing.sm }}>
+          <StatusBadge tone="caution" label="Competitive start · details unavailable" />
+        </View>
+        <Text style={{ color: colors.text, ...typography.body }}>{"Couldn't load the competitive start details."}</Text>
+        <View style={{ marginTop: spacing.md }}>
+          <SecondaryButton label="Retry" onPress={retry} disabled={busy} />
+        </View>
+        {attempt.startCorrection != null ? (
+          <View style={{ marginTop: spacing.sm }}>
+            <SecondaryButton label={START_CORRECTION_REVERT_LABEL} onPress={confirmRevert} disabled={busy} />
+          </View>
+        ) : null}
+      </Card>
+    );
+  }
+
+  if (!view || view.state === 'hidden') {
+    return null;
+  }
 
   if (view.state === 'offer') {
     const disabled = busy || view.blockReason != null;

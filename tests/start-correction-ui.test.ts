@@ -101,9 +101,27 @@ describe('start correction UI wiring (#81)', () => {
   it('the panel renders nothing unless a correction is possible or applied, and loads asynchronously', () => {
     assert.match(panel, /\.loadStartCorrection\(attempt\.id\)/);
     assert.match(panel, /useEffect\(/);
-    assert.match(panel, /failed \|\| !view \|\| view\.state === 'hidden'\) \{\s*return null;/);
+    assert.match(panel, /if \(!view \|\| view\.state === 'hidden'\) \{\s*return null;/);
     assert.match(panel, /label=\{START_CORRECTION_ACTION_LABEL\}/);
     assert.match(panel, /label=\{START_CORRECTION_REVERT_LABEL\}/);
+  });
+
+  it('a failed load renders a retry card instead of nothing, and a corrected run keeps its Revert action', () => {
+    const failure = panel.slice(panel.indexOf('if (failed) {'), panel.indexOf('if (!view || view.state'));
+    assert.ok(failure.length > 0, 'failure branch comes before the hidden/loading early return');
+    assert.match(failure, /accessibilityLabel="Competitive start"/);
+    assert.match(failure, /tone="caution"/);
+    assert.match(failure, /Couldn't load the competitive start details\./);
+    assert.match(failure, /label="Retry" onPress=\{retry\}/);
+    assert.match(failure, /attempt\.startCorrection != null/);
+    assert.match(failure, /label=\{START_CORRECTION_REVERT_LABEL\} onPress=\{confirmRevert\} disabled=\{busy\}/);
+    assert.doesNotMatch(failure, /onApply|confirmApply/, 'a failed load offers no apply options');
+    // The Retry re-runs the load: it clears the failure and bumps a dependency of the load effect.
+    assert.match(panel, /const retry = \(\) => \{\s*setFailed\(false\);\s*setRetryCount\(\(count\) => count \+ 1\);/);
+    assert.match(panel, /\}, \[service, attempt\.id, correctionKey, retryCount\]\);/);
+    // Revert's confirmation is declared before the early returns, so the failure branch can use it.
+    assert.ok(panel.indexOf('const confirmRevert') < panel.indexOf('if (failed) {'));
+    assert.match(panel, /Alert\.alert\(START_CORRECTION_REVERT_LABEL, START_CORRECTION_REVERT_MESSAGE/);
   });
 
   it('applying asks for confirmation first, and the default path needs no extra step', () => {
@@ -113,7 +131,7 @@ describe('start correction UI wiring (#81)', () => {
     assert.match(panel, /Alert\.alert\(START_CORRECTION_REVERT_LABEL, START_CORRECTION_REVERT_MESSAGE/);
     // Options are only rendered after the visible action is pressed; nothing is applied on mount.
     assert.match(panel, /open && !view\.blockReason/);
-    const effect = panel.slice(panel.indexOf('useEffect('), panel.indexOf('}, [service, attempt.id, correctionKey]'));
+    const effect = panel.slice(panel.indexOf('useEffect('), panel.indexOf('}, [service, attempt.id, correctionKey, retryCount]'));
     assert.doesNotMatch(effect, /onApply|onRevert/);
   });
 
