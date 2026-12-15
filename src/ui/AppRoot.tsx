@@ -99,6 +99,7 @@ import { AttemptScreen } from './AttemptScreen';
 import { CourseEditorScreen } from './CourseEditorScreen';
 import { HistoryScreen } from './HistoryScreen';
 import { HomeScreen } from './HomeScreen';
+import type { LatestResultLoad } from '../product/latest-result';
 import { JourneysScreen } from './JourneysScreen';
 import { isTabBarVisible, resolveTabSelection, rootTabForScreen } from './navigation-shell';
 import { BottomTabBar, PrimaryButton, Screen, ScreenHeader } from './primitives';
@@ -169,6 +170,7 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
   const [screen, setScreen] = useState<AppScreen>({ kind: 'loading' });
   const [places, setPlaces] = useState<Place[]>([]);
   const [journeys, setJourneys] = useState<JourneyPoolSummary[]>([]);
+  const [latestResult, setLatestResult] = useState<LatestResultLoad>({ status: 'loading' });
   const [incomplete, setIncomplete] = useState<Attempt[]>([]);
   const [hiddenIncomplete, setHiddenIncomplete] = useState<Attempt[]>([]);
   const [activeMode, setActiveMode] = useState<TransportationMode>('scooter');
@@ -271,6 +273,31 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
     setFailedReconciliationAttemptId(snapshot.failedReconciliationAttemptId);
     return snapshot;
   }, [workspace]);
+
+  // Latest completed result (full OR partial/corrected) for the Start tab. Loaded asynchronously
+  // after Home renders, read-only, and never awaited by START; stale loads are discarded.
+  const homeVisible = screen.kind === 'home';
+  useEffect(() => {
+    if (!homeVisible) {
+      return;
+    }
+    let cancelled = false;
+    void workspace
+      .loadLatestResult()
+      .then((source) => {
+        if (!cancelled) {
+          setLatestResult(source ? { status: 'ready', source } : { status: 'empty' });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLatestResult({ status: 'error' });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [homeVisible, journeys, incomplete, workspace]);
 
   const commitJourneyLoad = useCallback(
     async (pool: JourneyPoolId, token: number) => {
@@ -2154,6 +2181,7 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           incompleteAttempts={incomplete}
           hiddenIncompleteAttempts={hiddenIncomplete}
           journeys={journeys}
+          latestResult={latestResult}
           activeTransportationMode={activeMode}
           pendingRecording={pendingRecording != null}
           pendingInterrupted={pendingRecording?.captureOutcome === 'interrupted'}

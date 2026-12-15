@@ -1,5 +1,6 @@
-import { useMemo, type ReactNode, type Ref } from 'react';
+import type { ReactNode, Ref } from 'react';
 import {
+  Dimensions,
   Platform,
   Pressable,
   ScrollView,
@@ -7,6 +8,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
   type StyleProp,
   type TextInputProps,
@@ -46,16 +48,19 @@ import {
 // Insets / Screen
 // ---------------------------------------------------------------------------------------------
 
-/** Approximate system-bar insets without `react-native-safe-area-context` (see `theme.ts`). */
+/**
+ * System-bar insets from RN core only (see `theme.ts`). Subscribes to window dimension changes via
+ * `useWindowDimensions`, so rotation, fold and multi-window re-resolve the insets instead of a
+ * mount-once memo. Resolution is cheap and pure, so it is recomputed per render.
+ */
 export function useScreenInsets(): ScreenInsets {
-  return useMemo(
-    () =>
-      resolveScreenInsets({
-        os: Platform.OS === 'android' ? 'android' : Platform.OS === 'ios' ? 'ios' : 'other',
-        statusBarHeight: StatusBar.currentHeight,
-      }),
-    [],
-  );
+  const window = useWindowDimensions();
+  return resolveScreenInsets({
+    os: Platform.OS === 'android' ? 'android' : Platform.OS === 'ios' ? 'ios' : 'other',
+    statusBarHeight: StatusBar.currentHeight,
+    screenHeight: Dimensions.get('screen').height,
+    windowHeight: window.height,
+  });
 }
 
 type ScreenProps = {
@@ -609,7 +614,7 @@ export function BottomTabBar({ activeTab, onSelect, disabled }: BottomTabBarProp
   return (
     <View
       accessibilityRole="tablist"
-      style={[primitiveStyles.tabBar, { height: TAB_BAR_HEIGHT + insets.bottom, paddingBottom: insets.bottom }]}
+      style={[primitiveStyles.tabBar, { minHeight: TAB_BAR_HEIGHT + insets.bottom, paddingBottom: insets.bottom }]}
     >
       {ROOT_TABS.map((tab) => {
         const selected = tab.id === activeTab;

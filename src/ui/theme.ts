@@ -172,10 +172,21 @@ export function contrastRatio(foreground: string, background: string): number {
 /** WCAG AA for normal text. */
 export const MIN_TEXT_CONTRAST = 4.5;
 
-// ---------------------------------------------------------------------------------------------
-// Screen insets. `react-native-safe-area-context` is NOT a dependency of this app (verified in
-// stage 0), so insets come from RN's own `StatusBar.currentHeight` on Android plus conservative
-// allowances. Stage 1 must verify these on a device/emulator in edge-to-edge mode.
+// Screen insets. `react-native-safe-area-context` is NOT a dependency of this app and adding it
+// (a native module) needs owner approval, so insets come from RN core only:
+//  - top: `StatusBar.currentHeight`. On RN 0.86 Android this is the TOP of the status-bar /
+//    navigation-bar / display-cutout insets read from the real window insets, in dp. It is a
+//    constant captured when the module loads; the app is portrait-locked (app.json), so it does
+//    not go stale on rotation.
+//  - bottom: RN core exposes no bottom inset. The only core measurement is the difference between
+//    `Dimensions.get('screen').height` (real display) and `Dimensions.get('window').height` (app
+//    window). That difference is the navigation bar (plus the status bar when the window metrics
+//    exclude it), so it can only OVER-estimate, which is the safe direction. It is trusted only
+//    when plausible (0 < delta <= MAX), and never lets the inset drop below the conservative
+//    allowance, because in forced edge-to-edge the window metrics may already include the bars
+//    (delta 0) while the nav bar still overlaps content. It is re-evaluated on every dimension
+//    change (rotation, fold, multi-window), not memoized once.
+// Real per-device values still need a physical-device check; see docs/specs/redesign-2.0.md 2.3.
 // ---------------------------------------------------------------------------------------------
 
 export type ScreenInsets = { top: number; bottom: number };
@@ -184,17 +195,39 @@ export type InsetInputs = {
   os: 'android' | 'ios' | 'other';
   /** `StatusBar.currentHeight` (Android only; undefined elsewhere). */
   statusBarHeight: number | undefined;
+  /** `Dimensions.get('screen').height` in dp (Android measurement input). */
+  screenHeight?: number;
+  /** `Dimensions.get('window').height` in dp (Android measurement input). */
+  windowHeight?: number;
 };
 
 export const ANDROID_FALLBACK_STATUS_BAR = 24;
 export const IOS_TOP_ALLOWANCE = 50;
 export const ANDROID_NAV_BAR_ALLOWANCE = 24;
 export const IOS_HOME_INDICATOR_ALLOWANCE = 20;
+/** Largest screen-minus-window gap trusted as system bars (3-button nav is about 48dp + status bar). */
+export const ANDROID_MAX_MEASURED_BOTTOM_INSET = 96;
 
-export function resolveScreenInsets({ os, statusBarHeight }: InsetInputs): ScreenInsets {
+/**
+ * Bottom system-bar height from the screen/window height difference, or null when it is not a
+ * plausible measurement (missing, non-finite, zero, negative or a multi-window sized gap).
+ */
+export function measureAndroidBottomInset(
+  screenHeight: number | undefined,
+  windowHeight: number | undefined,
+): number | null {
+  if (screenHeight == null || windowHeight == null || !Number.isFinite(screenHeight) || !Number.isFinite(windowHeight)) {
+    return null;
+  }
+  const delta = screenHeight - windowHeight;
+  return delta > 0 && delta <= ANDROID_MAX_MEASURED_BOTTOM_INSET ? delta : null;
+}
+
+export function resolveScreenInsets({ os, statusBarHeight, screenHeight, windowHeight }: InsetInputs): ScreenInsets {
   if (os === 'android') {
     const top = statusBarHeight != null && statusBarHeight > 0 ? statusBarHeight : ANDROID_FALLBACK_STATUS_BAR;
-    return { top, bottom: ANDROID_NAV_BAR_ALLOWANCE };
+    const measured = measureAndroidBottomInset(screenHeight, windowHeight);
+    return { top, bottom: Math.max(ANDROID_NAV_BAR_ALLOWANCE, measured ?? 0) };
   }
   if (os === 'ios') {
     return { top: IOS_TOP_ALLOWANCE, bottom: IOS_HOME_INDICATOR_ALLOWANCE };
