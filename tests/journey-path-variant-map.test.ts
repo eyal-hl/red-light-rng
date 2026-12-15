@@ -442,14 +442,14 @@ describe('journey path variant map', () => {
 
   it('keeps variant map work secondary to the journey shell', () => {
     const detail = readFileSync('src/ui/JourneyDetailScreen.tsx', 'utf8');
-    const titleIndex = detail.indexOf('styles.title');
+    const titleIndex = detail.indexOf('title={summary.title}');
     const statsIndex = detail.indexOf('JourneyStatisticsDashboard');
     const mapIndex = detail.indexOf('<RouteMap');
     const deferredIndex = detail.indexOf('DeferredMapSlot');
     assert.ok(titleIndex >= 0 && statsIndex >= 0 && mapIndex >= 0 && deferredIndex >= 0);
     assert.ok(deferredIndex < mapIndex, 'RouteMap must stay inside DeferredMapSlot');
     assert.ok(titleIndex < mapIndex, 'journey title must paint without waiting on the map');
-    assert.match(detail, /JourneyStatRow label="PB"/);
+    assert.match(detail, /<StatValue label="PB"/);
     const workspace = readFileSync('src/product/route-workspace.ts', 'utf8');
     assert.match(workspace, /tracesFromAttempts/);
     assert.doesNotMatch(workspace, /listAttemptSamples\(.*pathVariant/);

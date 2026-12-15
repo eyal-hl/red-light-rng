@@ -1,13 +1,10 @@
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
-import { formatElapsed } from '../domain/duration';
 import type { JourneyPoolSummary } from '../domain/journey-analysis';
-import {
-  transportationModeIcon,
-  transportationModeLabel,
-  type TransportationMode,
-} from '../domain/route';
-import { styles } from './styles';
+import type { TransportationMode } from '../domain/route';
+import { journeyCardViews, type JourneyCardView } from './journey-view';
+import { Card, EmptyState, Screen, ScreenHeader, SecondaryButton, StatValue } from './primitives';
+import { colors, spacing, typography } from './theme';
 
 type JourneysScreenProps = {
   journeys: JourneyPoolSummary[];
@@ -18,9 +15,43 @@ type JourneysScreenProps = {
   onRecordPathVariant: () => void;
 };
 
+function JourneyCard({ card, onPress }: { card: JourneyCardView; onPress: () => void }) {
+  const summaryParts = [card.attemptsLabel, card.lastLabel ? `last ${card.lastLabel}` : null].filter(Boolean);
+  return (
+    <Card
+      onPress={onPress}
+      accessibilityLabel={[
+        card.title,
+        card.modeLabel,
+        card.pbLabel ? `Personal best ${card.pbLabel}` : null,
+        ...summaryParts,
+      ]
+        .filter(Boolean)
+        .join(', ')}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+        <View style={{ flex: 1 }}>
+          <Text numberOfLines={2} style={{ ...typography.heading, color: colors.text }}>
+            {card.title}
+          </Text>
+          <Text style={{ ...typography.caption, color: colors.textMuted, marginTop: spacing.xxs }}>
+            {card.modeIcon} {card.modeLabel}
+          </Text>
+        </View>
+        {card.pbLabel ? <StatValue value={card.pbLabel} label="PB" size="heading" align="center" /> : null}
+      </View>
+      <Text style={{ ...typography.caption, color: colors.textMuted, marginTop: spacing.sm }}>
+        {summaryParts.join(' · ')}
+        {card.lastStampLabel ? ` · ${card.lastStampLabel}` : ''}
+      </Text>
+    </Card>
+  );
+}
+
 /**
- * Journeys tab root (redesign stage 1): the journey list that used to live on Home, unchanged in
- * content. Stage 3 restyles it. Reads only the already-loaded home snapshot; no loads on mount.
+ * Journeys tab root. One compact card per directional journey + mode pool, read only from the
+ * already-loaded home snapshot (no loads on mount). Pools are never merged: PB, attempts and the
+ * last result on a card all belong to that card's own direction and mode.
  */
 export function JourneysScreen({
   journeys,
@@ -31,45 +62,32 @@ export function JourneysScreen({
   onRecordPathVariant,
 }: JourneysScreenProps) {
   const recordDisabled = busy || !canStartNewRecording;
+  const cards = journeyCardViews(journeys);
   return (
-    <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.kicker}>RED LIGHT RNG</Text>
-        <Text style={styles.title}>Journeys</Text>
-        {journeys.length === 0 ? (
-          <Text style={styles.emptyText}>No journeys yet. Complete a START to see Home → Work history here.</Text>
-        ) : (
-          journeys.map((journey) => (
-            <Pressable
-              key={`${journey.originPlaceId}:${journey.destinationPlaceId}:${journey.transportationMode}`}
-              accessibilityRole="button"
-              onPress={() =>
-                onOpenJourney(journey.originPlaceId, journey.destinationPlaceId, journey.transportationMode)
-              }
-              style={styles.card}
-            >
-              <Text style={styles.cardTitle}>{journey.title}</Text>
-              <Text style={styles.cardMeta}>
-                {transportationModeIcon(journey.transportationMode)}{' '}
-                {transportationModeLabel(journey.transportationMode)}
-                {journey.pbTimeMs == null ? '' : ` · PB ${formatElapsed(journey.pbTimeMs)}`}
-                {` · ${journey.rankedAttemptCount} ranked`}
-              </Text>
-            </Pressable>
-          ))
-        )}
-        {error ? <Text style={styles.errorText}>{error}</Text> : null}
-        <View style={styles.actions}>
-          <Pressable
-            accessibilityRole="button"
-            disabled={recordDisabled}
-            onPress={onRecordPathVariant}
-            style={[styles.button, styles.secondaryButton, recordDisabled ? styles.disabledButton : null]}
-          >
-            <Text style={styles.buttonText}>RECORD PATH VARIANT</Text>
-          </Pressable>
-        </View>
-      </ScrollView>
-    </View>
+    <Screen contentStyle={{ gap: spacing.md }}>
+      <ScreenHeader title="Journeys" kicker="Red Light RNG" />
+      {cards.length === 0 ? (
+        <EmptyState
+          title="No journeys yet"
+          message="Complete a START to see Home → Work history here."
+        />
+      ) : (
+        journeys.map((journey, index) => (
+          <JourneyCard
+            key={cards[index]!.key}
+            card={cards[index]!}
+            onPress={() =>
+              onOpenJourney(journey.originPlaceId, journey.destinationPlaceId, journey.transportationMode)
+            }
+          />
+        ))
+      )}
+      {error ? <Text style={{ ...typography.body, color: colors.danger }}>{error}</Text> : null}
+      <SecondaryButton
+        label="RECORD PATH VARIANT"
+        disabled={recordDisabled}
+        onPress={onRecordPathVariant}
+      />
+    </Screen>
   );
 }

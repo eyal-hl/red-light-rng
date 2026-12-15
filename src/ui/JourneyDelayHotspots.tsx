@@ -9,6 +9,7 @@ import {
 } from '../domain/delay-hotspots';
 import { formatAttemptStamp, formatElapsed } from '../domain/duration';
 import type { JourneyHotspotsState } from '../product/journey-navigation';
+import { SecondaryButton } from './primitives';
 import { styles } from './styles';
 
 const MAX_LISTED_CONTRIBUTIONS = 8;
@@ -50,6 +51,7 @@ export function JourneyDelayHotspots({
   onToggleExpanded,
   onSelect,
   onOpenAttempt,
+  onRetry,
   onListLayout,
   onCardLayout,
 }: {
@@ -65,6 +67,8 @@ export function JourneyDelayHotspots({
   onToggleExpanded: () => void;
   onSelect: (hotspotId: string | null) => void;
   onOpenAttempt: (attemptId: string) => void;
+  /** Retry after an analysis failure (independent of the rest of the page). */
+  onRetry?: () => void;
   /** Cards container y, relative to this component's root. */
   onListLayout?: (y: number) => void;
   /** Card y, relative to the cards container, for scrolling to a drilled-into hotspot. */
@@ -81,7 +85,10 @@ export function JourneyDelayHotspots({
         <Text style={styles.mutedText}>Analyzing recurring waits…</Text>
       ) : null}
       {state.status === 'error' ? (
-        <Text style={styles.mutedText}>Recurring waits are unavailable right now.</Text>
+        <View>
+          <Text style={styles.mutedText}>Recurring waits are unavailable right now.</Text>
+          {onRetry ? <SecondaryButton label="RETRY" onPress={onRetry} width="inline" /> : null}
+        </View>
       ) : null}
       {state.status === 'ready' && analysis ? (
         <>

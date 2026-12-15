@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, type ReactNode, type Ref } from 'react';
 import {
   Platform,
   Pressable,
@@ -71,6 +71,8 @@ type ScreenProps = {
   keyboardShouldPersistTaps?: 'always' | 'never' | 'handled';
   /** Lets a child gesture (a chart scrub) lock the page scroll; default on. */
   scrollEnabled?: boolean;
+  /** Ref to the page ScrollView (programmatic scroll, e.g. drill-down to a card). */
+  scrollRef?: Ref<ScrollView>;
 };
 
 /** Dark full-screen container with top inset, optional sticky footer and tab bar. */
@@ -83,11 +85,13 @@ export function Screen({
   contentStyle,
   keyboardShouldPersistTaps = 'handled',
   scrollEnabled = true,
+  scrollRef,
 }: ScreenProps) {
   const insets = useScreenInsets();
   const bottomInset = tabBar ? 0 : insets.bottom;
   const body = scroll ? (
     <ScrollView
+      ref={scrollRef}
       style={primitiveStyles.flex}
       nestedScrollEnabled
       scrollEnabled={scrollEnabled}

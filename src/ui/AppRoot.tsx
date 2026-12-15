@@ -92,7 +92,7 @@ import {
 } from '../product/backup-copy';
 import { describeBackupError, type BackupService, type PendingRestore } from '../product/backup-service';
 import type { CombinedAttemptDebug, HomeSnapshot, LoadedJourney, RouteWorkspace } from '../product/route-workspace';
-import { sameJourneyPool } from '../domain/journey';
+import { journeyPoolKey, sameJourneyPool } from '../domain/journey';
 import { ResultFlow } from './ResultFlow';
 import { EMPTY_ATTEMPT_LIVE_MAP, type AttemptLiveMapData } from '../domain/attempt-live-map';
 import { AttemptScreen } from './AttemptScreen';
@@ -199,6 +199,9 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
   const journeyRankedHistory = useMemo(() => journeyRankedHistoryRows(journeyHistory), [journeyHistory]);
   const [journeyPathVariants, setJourneyPathVariants] = useState<JourneyPathVariantSummary[]>([]);
   const [journeyHotspots, setJourneyHotspots] = useState<JourneyHotspotsState>({ status: 'idle' });
+  const [hotspotsRetryKey, setHotspotsRetryKey] = useState(0);
+  // Selected dashboard board, remembered per journey so a round trip to an attempt keeps it (no persistence).
+  const [journeyBoard, setJourneyBoard] = useState<{ pool: string; key: string } | null>(null);
   const [activeAttempt, setActiveAttempt] = useState<Attempt | null>(null);
   const [originName, setOriginName] = useState<string | null>(null);
   const [startZoneStatus, setStartZoneStatus] = useState<PlaceStartZoneStatus>(LOCATING_ZONE);
@@ -1347,6 +1350,7 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
       const pool = { originPlaceId, destinationPlaceId, transportationMode };
       setError(null);
       setHistoryGroupFilter(null);
+      setJourneyBoard(null);
       setScreen({ kind: 'journey', pool });
       const loaded = await loadJourney(pool);
       if (loaded.kind === 'superseded') {
@@ -1362,6 +1366,22 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
     },
     [loadJourney, refreshHome],
   );
+
+  const retryJourneyHotspots = useCallback(() => {
+    setJourneyHotspots({ status: 'idle' });
+    setHotspotsRetryKey((value) => value + 1);
+  }, []);
+
+  const selectJourneyBoard = useCallback((key: string) => {
+    const current = screenRef.current;
+    if (current.kind === 'journey') {
+      setJourneyBoard({ pool: journeyPoolKey(current.pool), key });
+    }
+  }, []);
+  const selectedBoardKey =
+    screen.kind === 'journey' && journeyBoard != null && journeyBoard.pool === journeyPoolKey(screen.pool)
+      ? journeyBoard.key
+      : 'full';
 
   // Deferred hotspot hydration: starts only after the journey shell is ready, never blocks it.
   useEffect(() => {
@@ -1388,7 +1408,7 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
     return () => {
       cancelled = true;
     };
-  }, [journeySnapshotReady, screen, workspace]);
+  }, [journeySnapshotReady, screen, workspace, hotspotsRetryKey]);
 
   const onOpenHistory = useCallback(async () => {
     if (screen.kind !== 'journey') {
@@ -2288,7 +2308,7 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           summary={journeySummary}
           statistics={journeyStatistics}
           grouping={journeyGrouping}
-          history={journeyHistory}
+          rankedHistory={journeyRankedHistory}
           pathVariants={journeyPathVariants}
           hotspots={journeyHotspotsViewFor(journeyHotspots, screen.pool)}
           busy={busy}
@@ -2304,6 +2324,16 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
           onOpenHotspotAttempt={(attemptId) => {
             void onOpenHotspotAttempt(attemptId);
           }}
+          onRetryHotspots={retryJourneyHotspots}
+          selectedBoard={selectedBoardKey}
+          onSelectBoard={selectJourneyBoard}
+          onRecordPathVariant={
+            canStartNewRecording
+              ? () => {
+                  void onRecordNewRoute();
+                }
+              : undefined
+          }
           segments={workspace.segments}
           segmentsRefreshKey={segmentsRefreshKey}
           onOpenCheckpoints={workspace.segments ? onOpenCheckpoints : undefined}

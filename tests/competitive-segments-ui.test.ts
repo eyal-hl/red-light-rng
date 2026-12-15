@@ -203,15 +203,16 @@ describe('UI wiring (#81)', () => {
   it('the journey screen keeps the full route as the default and renders nothing extra without checkpoints', () => {
     assert.match(journey, /segments && onOpenCheckpoints && onOpenSegmentAttempt/);
     assert.match(journey, /onOpenCheckpoints \? \(/);
-    assert.match(boards, /useState<string>\(FULL_ROUTE_SELECTION\)/);
-    assert.match(boards, /if \(!result \|\| !result\.config \|\| result\.config\.checkpoints\.length === 0\) \{\s*return null;/);
+    // Redesign 2.0: the selection is owned by the dashboard (one selector drives every section), defaults to Full route.
+    assert.match(journey, /selectedBoard = FULL_ROUTE_SELECTION/);
+    assert.match(boards, /availability === 'none' \|\| availability === 'loading'\) \{\s*return null;/);
     assert.match(boards, /grouping\.weekdayGroups/);
     assert.match(boards, /grouping\.hourGroups/);
     assert.match(boards, /'ranked'/);
-    assert.match(boards, /sourceLabel\(entry\.attemptKind\)/);
-    assert.match(boards, /onOpenAttempt\(entry\.attemptId, board\.key\)/);
+    assert.match(read('src/ui/journey-view.ts'), /sourceLabel\(entry\.attemptKind\)/);
+    assert.match(journey, /onOpenSegmentAttempt\(row\.attemptId, row\.segmentKey\)/);
     // The existing HISTORY button and stats are untouched.
-    assert.match(journey, /<Text style=\{styles\.buttonText\}>HISTORY<\/Text>/);
+    assert.match(journey, /<PrimaryButton label="HISTORY"/);
     assert.match(journey, /<JourneyStatisticsDashboard/);
   });
 
