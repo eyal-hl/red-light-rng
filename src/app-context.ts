@@ -13,6 +13,10 @@ import { BackupService } from './product/backup-service';
 import { CompetitiveSegmentsService, SegmentRecalculationService } from './product/competitive-segments';
 import { HistoryRecalculationService } from './product/history-recalculation';
 import { RouteWorkspace } from './product/route-workspace';
+import { createWidgetStateReader } from './product/widget-state-reader';
+import { WidgetPublisher } from './product/widget-publisher';
+import { WidgetCommandInbox, lifecycleReasonClosesStartWindow } from './product/widget-command-inbox';
+import { widgetNativeCommands, widgetNativeSink } from './product/widget-native-bridge';
 import { createExpoLocationPlatform } from './tracking/expo-location-platform';
 import { SharedLocationTracker } from './tracking/shared-location-tracker';
 import { TrackingSessionService } from './tracking/tracking-session-service';
@@ -61,6 +65,36 @@ export const segmentRecalculation = new SegmentRecalculationService(competitiveS
 attemptRuntime.setOnAttemptCompleted((attempt) => {
   void competitiveSegments.deriveForAttempt(attempt.id);
 });
+// Android home-screen widget (#87): a minimal read-only projection of committed lifecycle state.
+// It is published from the runtime's lifecycle observer, which also fires inside the headless
+// background-location task path (this module is loaded by index.ts before React mounts).
+export const widgetPublisher = new WidgetPublisher({
+  sink: widgetNativeSink,
+  readInput: createWidgetStateReader({
+    settings: settingsStore,
+    attempts: attemptStore,
+    sessions: locationSampleStore,
+    getPlace: (placeId) => placeStore.getPlace(placeId),
+    resolveStartCheckpointName: (attempt) => competitiveSegments.resolveStartCheckpointName(attempt),
+  }),
+});
+// One shared inbox for the whole process: a START consumed on cold start, resume or in a headless
+// path must see the same "last start window closed" point (#87 stale-START rule).
+export const widgetCommandInbox = new WidgetCommandInbox(widgetNativeCommands);
+attemptRuntime.setLifecycleObserver((reason) => {
+  if (lifecycleReasonClosesStartWindow(reason)) {
+    widgetCommandInbox.markTransition();
+  }
+  return widgetPublisher.publish();
+});
+export const widgetHost = {
+  inbox: widgetCommandInbox,
+  /** App startup/resume: publish unconditionally so the widget's freshness timestamp is current. */
+  refresh: () => {
+    void widgetPublisher.publish({ force: true });
+  },
+};
+
 export const routeWorkspace = new RouteWorkspace(
   locationTracker,
   locationSampleStore,
@@ -82,7 +116,10 @@ export const backupService = new BackupService(
   createExpoBackupFiles(),
   {
     stopLocationUpdates: () => locationTracker.stopLocationUpdates(),
-    invalidateDerivedCaches: () => routeWorkspace.invalidateDerivedCaches(),
+    invalidateDerivedCaches: () => {
+      routeWorkspace.invalidateDerivedCaches();
+      widgetHost.refresh();
+    },
     recomputeDerived: async () => {
       await routeWorkspace.reconcilePendingAttempts();
       await routeWorkspace.recomputePathVariants();

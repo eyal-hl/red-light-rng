@@ -119,6 +119,9 @@ import { handleSystemBack, type AppScreenKind, type ResultSubView } from './syst
 import { CheckpointsScreen } from './CheckpointsScreen';
 import { CheckpointStartPanel } from './CheckpointStartPanel';
 import type { PartialRunRow } from '../product/competitive-segments-view';
+import type { WidgetCommand } from '../domain/widget-state';
+import { executeWidgetCommand, isWidgetStartScreen, runGlobalStart } from '../product/global-start';
+import type { WidgetCommandInbox } from '../product/widget-command-inbox';
 
 function beginPathAnalyticsSignal(
   current: AbortController | null,
@@ -148,9 +151,18 @@ type AppScreen =
   | { kind: 'checkpoints'; pool: JourneyPoolId }
   | { kind: 'place-editor'; placeId: string | null };
 
+/** Android home-screen widget integration (#87); absent in tests and on platforms without it. */
+export type AppRootWidgetHost = {
+  /** Shared, process-wide consume-once inbox (stale-START rules live there). */
+  inbox: WidgetCommandInbox;
+  /** Publishes the current canonical state to the widget unconditionally (startup / resume). */
+  refresh: () => void;
+};
+
 type AppRootProps = {
   workspace: RouteWorkspace;
   backupService?: BackupService;
+  widget?: AppRootWidgetHost;
 };
 
 function JourneyLoadingShell({ onBack, error }: { onBack: () => void; error?: string | null }) {
@@ -167,7 +179,7 @@ function JourneyLoadingShell({ onBack, error }: { onBack: () => void; error?: st
   );
 }
 
-export function AppRoot({ workspace, backupService }: AppRootProps) {
+export function AppRoot({ workspace, backupService, widget }: AppRootProps) {
   const [screen, setScreen] = useState<AppScreen>({ kind: 'loading' });
   const [places, setPlaces] = useState<Place[]>([]);
   const [journeys, setJourneys] = useState<JourneyPoolSummary[]>([]);
@@ -698,15 +710,79 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
     return () => clearInterval(interval);
   }, [screen.kind, showAttemptResult, workspace]);
 
+  const widgetInbox = widget?.inbox ?? null;
+  const widgetBusyRef = useRef(false);
+
+  /**
+   * Runs one consumed widget request through the SAME global START as the in-app button, but only
+   * when the app itself is idle after reconciliation. Armed/active/pending/recording states already
+   * routed to their screen, so a stale or duplicate START tap there is plain navigation.
+   */
+  const runWidgetCommand = useCallback(
+    async (command: WidgetCommand, appIsIdle: boolean) => {
+      if (widgetBusyRef.current) {
+        return;
+      }
+      widgetBusyRef.current = true;
+      const starting = command.action === 'start' && appIsIdle;
+      if (starting) {
+        setBusy(true);
+        setError(null);
+      }
+      try {
+        const outcome = await executeWidgetCommand(command, workspace, appIsIdle);
+        if (outcome.kind === 'armed' || outcome.kind === 'existing') {
+          await showAttempt(outcome.attempt);
+        } else if (outcome.kind === 'blocked') {
+          setError(outcome.reason);
+        }
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : 'Could not start.');
+      } finally {
+        widgetBusyRef.current = false;
+        if (starting) {
+          setBusy(false);
+        }
+      }
+    },
+    [showAttempt, workspace],
+  );
+
+  // Cold start: after startup reconciliation settled and the app routed itself, consume at most one
+  // pending widget request and refresh the widget from canonical state.
+  const startupDone = screen.kind !== 'loading' && screen.kind !== 'init-error';
+  useEffect(() => {
+    if (!startupDone || !widget || !widgetInbox) {
+      return;
+    }
+    widget.refresh();
+    void (async () => {
+      const command = await widgetInbox.take();
+      if (command) {
+        await runWidgetCommand(command, screenRef.current.kind === 'home');
+      }
+    })();
+    // Only the transition into "startup finished" is a cold-start / retry-bootstrap event.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startupDone]);
+
   useEffect(() => {
     const sub = AppState.addEventListener('change', (status) => {
       if (status !== 'active') {
+        // Leaving the foreground closes the widget START window: a START tapped while the app was
+        // already open and is still pending must not arm a ride after the user has moved on (#87).
+        widgetInbox?.markTransition();
         return;
       }
       void (async () => {
+        const startupFinished = screenRef.current.kind !== 'loading' && screenRef.current.kind !== 'init-error';
+        // A widget request is only taken once startup reconciliation finished; before that the
+        // cold-start effect consumes it. Take-and-clear means it can run at most once.
+        const widgetCommand = startupFinished ? ((await widgetInbox?.take()) ?? null) : null;
         const seenResume = captureResumeWatch(resultSessionRef.current);
         await workspace.recover();
         const snapshot = await refreshHome();
+        widget?.refresh();
         if (snapshot.activeAttempt) {
           await showAttempt(snapshot.activeAttempt);
           return;
@@ -724,13 +800,20 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
         }
         if (snapshot.pendingRecording) {
           await openReview(snapshot.pendingRecording.id);
+          return;
+        }
+        if (widgetCommand) {
+          // A START may arm only from the home surface (the same predicate as cold start). On any other
+          // screen (place editor, settings, course editor, ...) it is dropped: arming could replace
+          // unsaved edits, and it is never armed silently.
+          await runWidgetCommand(widgetCommand, isWidgetStartScreen(screenRef.current.kind));
         }
       })().catch((caught: unknown) => {
         setError(caught instanceof Error ? caught.message : 'Could not open this result.');
       });
     });
     return () => sub.remove();
-  }, [openReview, refreshHome, showAttempt, showAttemptResult, workspace]);
+  }, [openReview, refreshHome, runWidgetCommand, showAttempt, showAttemptResult, widget, widgetInbox, workspace]);
 
   const onRecordNewRoute = useCallback(async () => {
     setBusy(true);
@@ -843,12 +926,12 @@ export function AppRoot({ workspace, backupService }: AppRootProps) {
     setBusy(true);
     setError(null);
     try {
-      const result = await workspace.startAttempt();
-      if (!result.ok) {
-        setError(result.reason);
+      const outcome = await runGlobalStart(workspace, 'in-app');
+      if (outcome.kind === 'blocked') {
+        setError(outcome.reason);
         return;
       }
-      await showAttempt(result.attempt);
+      await showAttempt(outcome.attempt);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not start.');
     } finally {

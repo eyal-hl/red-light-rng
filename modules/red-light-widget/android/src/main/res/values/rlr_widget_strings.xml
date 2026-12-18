@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="rlr_widget_label">Red Light RNG</string>
+  <string name="rlr_widget_description">Start a ride and see its status.</string>
+  <!-- Keep in sync with WIDGET_* constants in src/domain/widget-state.ts (checked by a test). -->
+  <string name="rlr_widget_unknown_title">Status unknown</string>
+  <string name="rlr_widget_unknown_detail">Open Red Light RNG to refresh.</string>
+  <string name="rlr_widget_setup_title">Red Light RNG</string>
+  <string name="rlr_widget_setup_detail">Open the app to get set up.</string>
+  <string name="rlr_widget_open">OPEN</string>
+  <string name="rlr_widget_caption_started">Started %1$s</string>
+  <string name="rlr_widget_caption_updated">Updated %1$s</string>
+  <string name="rlr_widget_caption_separator">" · "</string>
+</resources>

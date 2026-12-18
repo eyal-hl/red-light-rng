@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mirrors the 2.0 dark theme tokens in src/ui/theme.ts. -->
+<resources>
+  <color name="rlr_widget_surface">#1E1E1E</color>
+  <color name="rlr_widget_surface_raised">#2B2B2B</color>
+  <color name="rlr_widget_separator">#333333</color>
+  <color name="rlr_widget_text">#FFFFFF</color>
+  <color name="rlr_widget_text_muted">#9AA0A6</color>
+  <color name="rlr_widget_primary">#4ADE80</color>
+  <color name="rlr_widget_on_primary">#052E16</color>
+  <color name="rlr_widget_caution">#FBBF24</color>
+  <color name="rlr_widget_on_caution">#2B1D00</color>
+</resources>
