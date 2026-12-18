@@ -265,7 +265,8 @@ describe('partial start UI wiring (#81)', () => {
     assert.match(home, /label="START"/, 'the one START button is the same plain START');
     assert.equal((home.match(/label="START"/g) ?? []).length, 1);
     assert.match(app, /onStart=\{\(\) => \{\s*void onStartAttempt\(\);/);
-    assert.match(app, /workspace\.startAttempt\(\)/, 'plain START takes no options');
+    assert.match(app, /runGlobalStart\(workspace, 'in-app'\)/, 'in-app START goes through the shared global START');
+    assert.match(read('src/product/global-start.ts'), /host\.startAttempt\(\)/, 'plain START takes no options');
   });
 
   it('offers Full route vs Start at <checkpoint> with a suggestion, an override, the map and the board preview', () => {

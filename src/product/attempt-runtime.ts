@@ -54,7 +54,18 @@ export type PartialStartRequest = { pool: CompetitiveCheckpointPool; startCheckp
 
 export type ArmAttemptResult =
   | { ok: true; attempt: Attempt }
-  | { ok: false; reason: string };
+  /**
+   * `code: 'already-open'` means another attempt is already armed or active (for example a
+   * concurrent START won the race), so callers can open that ride instead of reporting a failure.
+   */
+  | { ok: false; reason: string; code?: 'already-open' };
+
+/**
+ * Observer of committed attempt-lifecycle changes (arm, activate, finish, cancel, DNS/DNF,
+ * abandon, reconcile, acknowledge). It runs in headless background-task JS as well as in the UI,
+ * must re-read canonical state itself, and can never fail or delay the transition it observes.
+ */
+export type AttemptLifecycleObserver = (reason: string) => void | Promise<void>;
 
 export type ProcessActiveAttemptResult = {
   attempt: Attempt | null;
@@ -144,6 +155,28 @@ export class AttemptRuntime {
     return attempt;
   }
 
+  private lifecycleObserver: AttemptLifecycleObserver | null = null;
+
+  /**
+   * Registers the (single) lifecycle observer used to publish the Android widget state (#87).
+   * Unlike `setOnAttemptCompleted` it also covers arming, activation, cancel, DNS/DNF, abandon,
+   * reconcile and result acknowledgement, and it is invoked after the change is committed.
+   */
+  setLifecycleObserver(observer: AttemptLifecycleObserver | null): void {
+    this.lifecycleObserver = observer;
+  }
+
+  /** Tells the observer that committed lifecycle state changed. Never throws and is never awaited. */
+  notifyLifecycleChanged(reason: string): void {
+    const observer = this.lifecycleObserver;
+    if (!observer) {
+      return;
+    }
+    void Promise.resolve()
+      .then(() => observer(reason))
+      .catch(() => {});
+  }
+
   private checkpoints: CompetitiveCheckpointStore | null = null;
 
   /** Competitive checkpoint configurations, needed only to arm and time partial attempts. */
@@ -151,14 +184,36 @@ export class AttemptRuntime {
     this.checkpoints = store;
   }
 
-  async start(options: { partial?: PartialStartRequest } = {}): Promise<ArmAttemptResult> {
+  private startQueue: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Arms an attempt. Starts are serialized in-process (the foreground UI, the Android widget START
+   * and the headless background task share one JS runtime), so concurrent STARTs can never both
+   * pass the open-attempt check and call `tracker.startTracking`: the loser re-checks canonical
+   * state after the winner finished, finds the open attempt and never touches tracking.
+   */
+  start(options: { partial?: PartialStartRequest } = {}): Promise<ArmAttemptResult> {
+    const run = this.startQueue.then(
+      () => this.startExclusive(options),
+      () => this.startExclusive(options),
+    );
+    this.startQueue = run.catch(() => {});
+    return run;
+  }
+
+  private async startExclusive(options: { partial?: PartialStartRequest }): Promise<ArmAttemptResult> {
     const partialSetup = options.partial ? await this.resolvePartialStart(options.partial) : null;
     if (partialSetup && 'reason' in partialSetup) {
       return { ok: false, reason: partialSetup.reason };
     }
     const active = await this.sessions.getActiveSession();
     if (active) {
-      return { ok: false, reason: 'Finish or cancel the current recording before starting a run.' };
+      const alreadyOpen = active.purpose === 'attempt' && (await this.attempts.getOpenAttempt()) != null;
+      return {
+        ok: false,
+        reason: 'Finish or cancel the current recording before starting a run.',
+        ...(alreadyOpen ? { code: 'already-open' as const } : {}),
+      };
     }
     const pending = await this.sessions.findPendingRouteCreation();
     if (pending) {
@@ -166,7 +221,7 @@ export class AttemptRuntime {
     }
     const open = await this.attempts.getOpenAttempt();
     if (open) {
-      return { ok: false, reason: 'An attempt is already armed or active.' };
+      return { ok: false, reason: 'An attempt is already armed or active.', code: 'already-open' };
     }
 
     await this.tracker.startTracking('attempt');
@@ -212,6 +267,7 @@ export class AttemptRuntime {
       await this.tracker.cancelTracking();
       throw error;
     }
+    this.notifyLifecycleChanged('armed');
     return { ok: true, attempt };
   }
 
@@ -303,6 +359,7 @@ export class AttemptRuntime {
     };
     await this.tracker.stopLocationUpdates();
     await this.attempts.finalizeAttempt(cancelled, terminalSessionInput(cancelled, this.now()));
+    this.notifyLifecycleChanged('cancelled');
     return cancelled;
   }
 
@@ -323,6 +380,8 @@ export class AttemptRuntime {
         const failed = withAttemptReconciliation(pending, 'failed', 0);
         await this.attempts.saveAttempt(failed);
         return this.notifyCompleted(failed);
+      } finally {
+        this.notifyLifecycleChanged('ended');
       }
     }
     const ended: Attempt = {
@@ -335,6 +394,7 @@ export class AttemptRuntime {
     };
     await this.tracker.stopLocationUpdates();
     await this.attempts.finalizeAttempt(ended, terminalSessionInput(ended, this.now()));
+    this.notifyLifecycleChanged('ended');
     return ended;
   }
 
@@ -373,9 +433,16 @@ export class AttemptRuntime {
         const failed = withAttemptReconciliation(pending, 'failed', 0);
         await this.attempts.saveAttempt(failed);
         return { attempt: this.notifyCompleted(failed), startZoneStatus: armedStatus, gpsReadiness, liveMap };
+      } finally {
+        this.notifyLifecycleChanged('finished');
       }
     }
     await this.attempts.saveAttempt(next);
+    // Only a status change publishes: armed -> active, or the origin becoming known. Plain GPS
+    // samples that leave the lifecycle unchanged never reach the widget.
+    if (next.lifecycle !== open.lifecycle || next.originPlaceId !== open.originPlaceId) {
+      this.notifyLifecycleChanged(next.lifecycle === 'active' ? 'activated' : 'updated');
+    }
     return { attempt: next, startZoneStatus: armedStatus, gpsReadiness, liveMap };
   }
 
@@ -401,6 +468,7 @@ export class AttemptRuntime {
 
   async acknowledgeResult(attemptId: string): Promise<void> {
     await this.attempts.acknowledgeResult(attemptId);
+    this.notifyLifecycleChanged('acknowledged');
   }
 
   async hideIncompleteAttempt(attemptId: string): Promise<HideIncompleteAttemptResult> {
@@ -480,6 +548,7 @@ export class AttemptRuntime {
 
   async deleteAttempt(attemptId: string): Promise<void> {
     await this.attempts.deleteAttempt(attemptId);
+    this.notifyLifecycleChanged('deleted');
   }
 
   async setAttemptTransportationMode(
@@ -522,6 +591,20 @@ export class AttemptRuntime {
   private async reconcileSelectedAttempts(
     selected: Attempt[],
     options: PathVariantRecomputeOptions = {},
+  ): Promise<AttemptReconciliationReport> {
+    try {
+      return await this.reconcileSelectedAttemptsUnobserved(selected, options);
+    } finally {
+      if (selected.length > 0) {
+        // A pending result can become reconciled (or fail) here, which changes the widget status.
+        this.notifyLifecycleChanged('reconciled');
+      }
+    }
+  }
+
+  private async reconcileSelectedAttemptsUnobserved(
+    selected: Attempt[],
+    options: PathVariantRecomputeOptions,
   ): Promise<AttemptReconciliationReport> {
     const yieldToIdle = options.yieldToIdle ?? yieldToEventLoop;
     const startedAt = performance.now();
@@ -878,6 +961,7 @@ export class AttemptRuntime {
     };
     await this.tracker.stopLocationUpdates();
     await this.attempts.finalizeAttempt(abandoned, terminalSessionInput(abandoned, this.now()));
+    this.notifyLifecycleChanged('abandoned');
     return abandoned;
   }
 }

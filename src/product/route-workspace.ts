@@ -370,20 +370,38 @@ export class RouteWorkspace {
     };
   }
 
+  // Route-recording transitions change what the Android widget may truthfully offer (START vs "open
+  // the app"), so each one tells the lifecycle observer. Observation is fire-and-forget.
   async startRouteRecording(): Promise<void> {
-    await this.tracker.startTracking('route_creation');
+    try {
+      await this.tracker.startTracking('route_creation');
+    } finally {
+      this.attempts.notifyLifecycleChanged('recording');
+    }
   }
 
   async finishRecording(): Promise<void> {
-    await this.tracker.finishTracking();
+    try {
+      await this.tracker.finishTracking();
+    } finally {
+      this.attempts.notifyLifecycleChanged('recording');
+    }
   }
 
   async cancelRecording(): Promise<void> {
-    await this.tracker.cancelTracking();
+    try {
+      await this.tracker.cancelTracking();
+    } finally {
+      this.attempts.notifyLifecycleChanged('recording');
+    }
   }
 
   async interruptRecording(): Promise<void> {
-    await this.tracker.interruptTracking();
+    try {
+      await this.tracker.interruptTracking();
+    } finally {
+      this.attempts.notifyLifecycleChanged('recording');
+    }
   }
 
   async recover(): Promise<void> {
@@ -427,6 +445,7 @@ export class RouteWorkspace {
 
   async discardRecording(sessionId: string): Promise<void> {
     await this.sessions.setReviewDisposition(sessionId, 'discarded');
+    this.attempts.notifyLifecycleChanged('recording');
   }
 
   async saveRoute(
@@ -470,6 +489,7 @@ export class RouteWorkspace {
     };
     await this.routes.createRoute(route);
     await this.sessions.setReviewDisposition(sessionId, 'saved');
+    this.attempts.notifyLifecycleChanged('recording');
     await this.syncPlacesForRoute(route);
     await this.attempts.recomputeAllPathVariants();
     return { ok: true, route };
@@ -656,6 +676,8 @@ export class RouteWorkspace {
 
   async setActiveTransportationMode(mode: TransportationMode): Promise<void> {
     await this.settings.setActiveTransportationMode(mode);
+    // The Android widget's idle state shows the persisted mode.
+    this.attempts.notifyLifecycleChanged('mode-changed');
   }
 
   /** Plain START (full route) by default; `partial` arms a checkpoint start of a configured journey (#81). */
