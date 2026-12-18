@@ -1,166 +1,188 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Text, View } from 'react-native';
 
 import type { CompetitiveCheckpointPool } from '../domain/competitive-checkpoint';
-import { formatAttemptStamp, formatElapsed, formatOrdinal } from '../domain/duration';
 import type { JourneyDepartureGrouping, JourneyDepartureGroup } from '../domain/journey-departure';
 import type { SegmentBoardSort } from '../domain/segment-leaderboard';
 import type { CompetitiveSegmentsService, SegmentBoardsResult } from '../product/competitive-segments';
+import { segmentSelectorOptions } from '../product/competitive-segments-view';
 import {
-  FULL_ROUTE_SELECTION,
-  resolveSegmentSelection,
-  segmentBoardSummary,
-  segmentSelectorOptions,
-  sourceLabel,
-} from '../product/competitive-segments-view';
-import { styles } from './styles';
+  segmentsAvailability,
+  staleSegmentsNotice,
+  type SegmentsAvailability,
+} from './journey-view';
+import { Card, Chip, ChipRow, ErrorState, SecondaryButton, SegmentedControl, StatusBadge } from './primitives';
+import { colors, spacing, typography } from './theme';
 
-type Props = {
-  segments: CompetitiveSegmentsService;
-  pool: CompetitiveCheckpointPool;
-  /** The journey's existing weekday / time-of-day groups; the segment filters reuse them. */
-  grouping: JourneyDepartureGrouping;
-  /** Bumped when checkpoints or results changed elsewhere. */
-  refreshKey?: number;
-  onOpenCheckpoints: () => void;
-  /** Opens the original attempt with the segment highlighted on its map. */
-  onOpenAttempt: (attemptId: string, segmentKey: string) => void;
+export type SegmentBoardsState = {
+  result: SegmentBoardsResult | null;
+  availability: SegmentsAvailability;
+  /** Re-runs the load after a failure (independent of the rest of the dashboard). */
+  retry: () => void;
 };
 
 /**
- * Segment selector under the journey summary (#81). The original full route is the default and is
- * rendered by the existing screen unchanged; this component renders NOTHING for a journey without
- * competitive checkpoints, and only the selector row while the full route is selected.
+ * Loads the competitive segment boards for the journey dashboard (#81). Lazy and independent: a
+ * failure here never affects the full-route dashboard, and the previous result stays visible while
+ * a refresh is in flight. The pool is memoised by its three ids so a parent re-render can never
+ * re-trigger the load.
  */
-export function JourneySegmentBoards({ segments, pool, grouping, refreshKey = 0, onOpenCheckpoints, onOpenAttempt }: Props) {
+export function useSegmentBoards(
+  segments: CompetitiveSegmentsService | undefined,
+  pool: CompetitiveCheckpointPool,
+  options: { group: JourneyDepartureGroup | null; sort: SegmentBoardSort; refreshKey?: number },
+): SegmentBoardsState {
   const [result, setResult] = useState<SegmentBoardsResult | null>(null);
-  const [selection, setSelection] = useState<string>(FULL_ROUTE_SELECTION);
-  const [group, setGroup] = useState<JourneyDepartureGroup | null>(null);
-  const [sort, setSort] = useState<SegmentBoardSort>('ranked');
+  const [failed, setFailed] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const { origin, destination, mode } = {
+    origin: pool.originPlaceId,
+    destination: pool.destinationPlaceId,
+    mode: pool.transportationMode,
+  };
+  const stablePool = useMemo<CompetitiveCheckpointPool>(
+    () => ({ originPlaceId: origin, destinationPlaceId: destination, transportationMode: mode }),
+    [origin, destination, mode],
+  );
+  const weekday = options.group?.weekday;
+  const hourBucket = options.group?.hourBucket;
+  const { sort, refreshKey = 0 } = options;
 
   useEffect(() => {
+    if (!segments) {
+      return;
+    }
     let cancelled = false;
     void segments
-      .loadSegmentBoards(pool, {
-        filter: group ? { weekday: group.weekday, hourBucket: group.hourBucket } : undefined,
+      .loadSegmentBoards(stablePool, {
+        filter: weekday != null || hourBucket != null ? { weekday, hourBucket } : undefined,
         sort,
       })
       .then((next) => {
-        if (!cancelled) setResult(next);
+        if (!cancelled) {
+          setResult(next);
+          setFailed(false);
+        }
       })
       .catch(() => {
-        if (!cancelled) setResult(null);
+        if (!cancelled) {
+          setFailed(true);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [segments, pool, group, sort, refreshKey]);
+  }, [segments, stablePool, weekday, hourBucket, sort, refreshKey, retryNonce]);
 
-  const boards = useMemo(() => result?.boards ?? [], [result]);
-  const options = useMemo(() => segmentSelectorOptions(boards), [boards]);
-  const active = resolveSegmentSelection(selection, boards);
-  const board = boards.find((item) => item.key === active) ?? null;
+  const retry = useCallback(() => {
+    setFailed(false);
+    setRetryNonce((value) => value + 1);
+  }, []);
 
-  if (!result || !result.config || result.config.checkpoints.length === 0) {
+  return {
+    result,
+    availability: segments
+      ? segmentsAvailability({ result, loading: !failed, failed })
+      : 'none',
+    retry,
+  };
+}
+
+type SelectorProps = {
+  state: SegmentBoardsState;
+  /** The key actually shown (after fallback), driving every section of the dashboard. */
+  active: string;
+  fellBack: boolean;
+  onSelect: (key: string) => void;
+  onOpenCheckpoints: () => void;
+};
+
+/**
+ * THE board selector of the journey dashboard: Full route first (the default) plus one chip per
+ * checkpoint segment that has results. Renders nothing for a journey without competitive
+ * checkpoints and nothing while the first load is in flight (the full-route dashboard stands alone).
+ */
+export function JourneyBoardSelector({ state, active, fellBack, onSelect, onOpenCheckpoints }: SelectorProps) {
+  const { result, availability } = state;
+  if (availability === 'none' || availability === 'loading') {
     return null;
   }
-  const summary = board ? segmentBoardSummary(board, formatElapsed) : null;
-  const groups = [...grouping.weekdayGroups, ...grouping.hourGroups];
-
+  if (availability === 'error' || !result) {
+    return (
+      <ErrorState
+        title="Segment boards unavailable"
+        message="Full route results below are not affected."
+        onRetry={state.retry}
+      />
+    );
+  }
+  const options = segmentSelectorOptions(result.boards);
+  const stale = staleSegmentsNotice(result.status);
   return (
-    <View accessibilityLabel="Segment boards">
-      <Text style={styles.sectionLabel}>SEGMENTS</Text>
-      <View style={styles.segmentChipRow}>
+    <View accessibilityLabel="Board selector" style={{ gap: spacing.sm }}>
+      <ChipRow>
         {options.map((option) => (
-          <Pressable
+          <Chip
             key={option.key}
-            accessibilityRole="button"
-            onPress={() => setSelection(option.key)}
-            style={[styles.modeChip, option.key === active ? styles.modeChipSelected : null]}
-          >
-            <Text style={styles.modeChipText}>
-              {option.label}
-              {option.count != null ? ` (${option.count})` : ''}
-            </Text>
-          </Pressable>
+            label={`${option.label}${option.count != null ? ` (${option.count})` : ''}`}
+            selected={option.key === active}
+            onPress={() => onSelect(option.key)}
+          />
         ))}
-      </View>
-      {result.status.needsRecalculation ? (
-        <Pressable accessibilityRole="button" onPress={onOpenCheckpoints}>
-          <Text style={styles.warningText}>
-            {result.status.staleAttemptCount} run{result.status.staleAttemptCount === 1 ? '' : 's'} have no segment times for
-            the current checkpoints yet. Open Checkpoints & segments to recalculate.
-          </Text>
-        </Pressable>
+      </ChipRow>
+      {fellBack ? (
+        <StatusBadge tone="caution" label="That segment is no longer available. Showing the full route." />
       ) : null}
-      {board && summary ? (
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>{summary.title}</Text>
-          <Text style={styles.cardMeta}>
-            {[summary.countLabel, summary.pbLabel, summary.medianLabel].filter(Boolean).join(' · ')}
+      {stale ? (
+        <Card variant="caution" accessibilityLabel="Segment times out of date">
+          <StatusBadge tone="caution" label="Segment times out of date" />
+          <Text style={{ ...typography.caption, color: colors.textSoft, marginTop: spacing.sm }}>
+            {stale.message} Recalculation is manual and never automatic.
           </Text>
-          {groups.length > 0 ? (
-            <View style={styles.segmentChipRow}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setGroup(null)}
-                style={[styles.modeChip, group == null ? styles.modeChipSelected : null]}
-              >
-                <Text style={styles.modeChipText}>All</Text>
-              </Pressable>
-              {groups.map((item) => (
-                <Pressable
-                  key={item.key}
-                  accessibilityRole="button"
-                  onPress={() => setGroup(group?.key === item.key ? null : item)}
-                  style={[styles.modeChip, group?.key === item.key ? styles.modeChipSelected : null]}
-                >
-                  <Text style={styles.modeChipText}>{item.label}</Text>
-                </Pressable>
-              ))}
-            </View>
-          ) : null}
-          <View style={styles.segmentChipRow}>
-            {(['ranked', 'chronological'] as const).map((mode) => (
-              <Pressable
-                key={mode}
-                accessibilityRole="button"
-                onPress={() => setSort(mode)}
-                style={[styles.modeChip, sort === mode ? styles.modeChipSelected : null]}
-              >
-                <Text style={styles.modeChipText}>{mode === 'ranked' ? 'Ranked' : 'Newest'}</Text>
-              </Pressable>
-            ))}
+          <View style={{ marginTop: spacing.sm }}>
+            <SecondaryButton label="RECALCULATE SEGMENTS" onPress={onOpenCheckpoints} width="inline" />
           </View>
-          {summary.empty ? (
-            <Text style={styles.mutedText}>
-              No eligible results for this segment{group ? ' with this filter' : ''} yet.
-              {result.status.needsRecalculation ? ' Recalculate segments to time past runs.' : ''}
-            </Text>
-          ) : (
-            board.entries.map((entry) => (
-              <Pressable
-                key={entry.resultId}
-                accessibilityRole="button"
-                accessibilityLabel={`Open ${sourceLabel(entry.attemptKind)} ${formatElapsed(entry.durationMs)}`}
-                onPress={() => onOpenAttempt(entry.attemptId, board.key)}
-                style={styles.statRow}
-              >
-                <View>
-                  <Text style={styles.statLabel}>
-                    {formatOrdinal(entry.rank)}
-                    {entry.isPb ? ' · PB' : entry.tiedWithPb ? ' · ties PB' : ''}
-                  </Text>
-                  <Text style={styles.sourceBadge}>
-                    {sourceLabel(entry.attemptKind)} · {formatAttemptStamp(entry.endedAtMs)}
-                  </Text>
-                </View>
-                <Text style={styles.statValue}>{formatElapsed(entry.durationMs)}</Text>
-              </Pressable>
-            ))
-          )}
-        </View>
+        </Card>
       ) : null}
+    </View>
+  );
+}
+
+type ControlsProps = {
+  grouping: JourneyDepartureGrouping;
+  group: JourneyDepartureGroup | null;
+  onGroup: (group: JourneyDepartureGroup | null) => void;
+  sort: SegmentBoardSort;
+  onSort: (sort: SegmentBoardSort) => void;
+};
+
+/** Segment-only filters: the journey's existing weekday / time-of-day groups plus Ranked/Newest. */
+export function SegmentBoardControls({ grouping, group, onGroup, sort, onSort }: ControlsProps) {
+  const groups = [...grouping.weekdayGroups, ...grouping.hourGroups];
+  return (
+    <View style={{ gap: spacing.sm }}>
+      {groups.length > 0 ? (
+        <ChipRow>
+          <Chip label="All" selected={group == null} onPress={() => onGroup(null)} />
+          {groups.map((item) => (
+            <Chip
+              key={item.key}
+              label={item.label}
+              selected={group?.key === item.key}
+              onPress={() => onGroup(group?.key === item.key ? null : item)}
+            />
+          ))}
+        </ChipRow>
+      ) : null}
+      <SegmentedControl
+        accessibilityLabel="Segment order"
+        selectedId={sort}
+        onSelect={onSort}
+        options={[
+          { id: 'ranked', label: 'Ranked' },
+          { id: 'chronological', label: 'Newest' },
+        ]}
+      />
     </View>
   );
 }

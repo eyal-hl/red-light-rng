@@ -1,11 +1,10 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { partitionPlacesByStatus, type Place } from '../domain/place';
 import { formatDistance } from '../domain/geo';
-import type { HistoryRecalculationService } from '../product/history-recalculation';
-import { HistoryRecalculationPanel } from './HistoryRecalculationPanel';
-import { styles } from './styles';
+import { Card, EmptyState, PrimaryButton, Screen, ScreenHeader, SecondaryButton, SectionHeader } from './primitives';
+import { colors, MIN_TOUCH_TARGET, spacing, typography } from './theme';
 
 type PlacesScreenProps = {
   places: Place[];
@@ -15,9 +14,10 @@ type PlacesScreenProps = {
   onCreate: () => void;
   onOpenPlace: (placeId: string) => void;
   onDeletePermanently: (placeId: string) => void;
-  recalculation?: HistoryRecalculationService;
+  /** True right after the user saved changed place radii/centre: offers (never runs) recalculation. */
   radiiJustChanged?: boolean;
-  onRecalculationPublished?: () => void;
+  /** Opens Settings, where the manual recalculation (Data group) lives. */
+  onOpenRecalculation?: () => void;
 };
 
 export function PlacesScreen({
@@ -28,86 +28,75 @@ export function PlacesScreen({
   onCreate,
   onOpenPlace,
   onDeletePermanently,
-  recalculation,
   radiiJustChanged = false,
-  onRecalculationPublished,
+  onOpenRecalculation,
 }: PlacesScreenProps) {
   const { active, archived } = partitionPlacesByStatus(places);
   const [archivedExpanded, setArchivedExpanded] = useState(false);
 
   return (
-    <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Pressable accessibilityRole="button" onPress={onBack}>
-          <Text style={styles.kicker}>← HOME</Text>
-        </Pressable>
-        <Text style={styles.title}>Places</Text>
-        <Text style={styles.subtitle}>
-          Saved endpoints used for automatic start and finish. Creating or editing places is not part of
-          START.
-        </Text>
-        {active.length === 0 && archived.length === 0 ? (
-          <Text style={styles.emptyText}>No places yet.</Text>
-        ) : (
-          <View>
-            {active.map((place) => (
-              <PlaceListCard
-                key={place.id}
-                place={place}
-                busy={busy}
-                onOpenPlace={onOpenPlace}
-                onDeletePermanently={onDeletePermanently}
-              />
-            ))}
-            {archived.length > 0 ? (
-              <View style={styles.archivedSection}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: archivedExpanded }}
-                  accessibilityLabel={
-                    archivedExpanded ? 'Hide archived places' : 'Show archived places'
-                  }
-                  onPress={() => setArchivedExpanded((open) => !open)}
-                >
-                  <Text style={styles.sectionLabel}>
-                    {archivedExpanded ? '▾ ARCHIVED' : `▸ ARCHIVED · ${archived.length}`}
-                  </Text>
-                </Pressable>
-                {archivedExpanded
-                  ? archived.map((place) => (
-                      <PlaceListCard
-                        key={place.id}
-                        place={place}
-                        busy={busy}
-                        onOpenPlace={onOpenPlace}
-                        onDeletePermanently={onDeletePermanently}
-                      />
-                    ))
-                  : null}
-              </View>
-            ) : null}
-          </View>
-        )}
-        {error ? <Text style={styles.errorText}>{error}</Text> : null}
-        {recalculation ? (
-          <HistoryRecalculationPanel
-            service={recalculation}
-            radiiJustChanged={radiiJustChanged}
-            onPublished={onRecalculationPublished ?? (() => {})}
-          />
-        ) : null}
-        <View style={styles.actions}>
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy}
-            onPress={onCreate}
-            style={[styles.button, styles.primaryButton, busy ? styles.disabledButton : null]}
-          >
-            <Text style={styles.buttonText}>+ NEW PLACE</Text>
-          </Pressable>
-        </View>
-      </ScrollView>
-    </View>
+    <Screen
+      contentStyle={{ gap: spacing.md }}
+      footer={<PrimaryButton label="+ NEW PLACE" disabled={busy} onPress={onCreate} />}
+    >
+      <ScreenHeader
+        title="Places"
+        kicker="Settings"
+        onBack={onBack}
+        backLabel="Settings"
+        subtitle="Saved endpoints used for automatic start and finish. Creating or editing places is not part of START."
+      />
+      {radiiJustChanged && onOpenRecalculation ? (
+        <Card variant="caution">
+          <Text style={{ ...typography.bodyStrong, color: colors.text }}>Place geometry changed</Text>
+          <Text style={{ ...typography.caption, color: colors.textSoft, marginVertical: spacing.sm }}>
+            Past runs keep their old times until you recalculate them with the current radii (optional,
+            manual).
+          </Text>
+          <SecondaryButton label="Open recalculation in Settings" onPress={onOpenRecalculation} />
+        </Card>
+      ) : null}
+      {active.length === 0 && archived.length === 0 ? (
+        <EmptyState title="No places yet" message="Add a place to use it as a start or finish." />
+      ) : (
+        <>
+          {active.map((place) => (
+            <PlaceListCard
+              key={place.id}
+              place={place}
+              busy={busy}
+              onOpenPlace={onOpenPlace}
+              onDeletePermanently={onDeletePermanently}
+            />
+          ))}
+          {archived.length > 0 ? (
+            <View style={{ gap: spacing.md }}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: archivedExpanded }}
+                accessibilityLabel={archivedExpanded ? 'Hide archived places' : 'Show archived places'}
+                onPress={() => setArchivedExpanded((open) => !open)}
+                style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: 'center' }}
+              >
+                <SectionHeader title={archivedExpanded ? '▾ Archived' : `▸ Archived · ${archived.length}`} />
+              </Pressable>
+              {archivedExpanded
+                ? archived.map((place) => (
+                    <PlaceListCard
+                      key={place.id}
+                      place={place}
+                      busy={busy}
+                      onOpenPlace={onOpenPlace}
+                      onDeletePermanently={onDeletePermanently}
+                    />
+                  ))
+                : null}
+            </View>
+          ) : null}
+        </>
+      )}
+      {error ? <Text style={{ ...typography.body, color: colors.danger }}>{error}</Text> : null}
+    </Screen>
   );
 }
 
@@ -123,14 +112,15 @@ function PlaceListCard({
   onDeletePermanently: (placeId: string) => void;
 }) {
   return (
-    <View style={styles.card}>
+    <Card>
       <Pressable
         accessibilityRole="button"
         disabled={busy}
         onPress={() => onOpenPlace(place.id)}
+        style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: 'center' }}
       >
-        <Text style={styles.cardTitle}>{place.name}</Text>
-        <Text style={styles.cardMeta}>
+        <Text style={{ ...typography.heading, color: colors.text }}>{place.name}</Text>
+        <Text style={{ ...typography.caption, color: colors.textMuted }}>
           Departure {formatDistance(place.departureRadiusMeters)} · Arrival {formatDistance(place.arrivalRadiusMeters)}
           {place.status === 'archived' ? ' · archived' : ''}
         </Text>
@@ -140,10 +130,10 @@ function PlaceListCard({
         accessibilityLabel={`Delete ${place.name} permanently`}
         disabled={busy}
         onPress={() => onDeletePermanently(place.id)}
-        style={styles.cardDangerAction}
+        style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: 'center', alignSelf: 'flex-start' }}
       >
-        <Text style={styles.cardDangerText}>DELETE PERMANENTLY</Text>
+        <Text style={{ ...typography.label, color: colors.danger, letterSpacing: 1.2 }}>DELETE PERMANENTLY</Text>
       </Pressable>
-    </View>
+    </Card>
   );
 }

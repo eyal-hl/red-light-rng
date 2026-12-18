@@ -1,18 +1,34 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, Text } from 'react-native';
 
-import { describeUnavailability, type HistoryRow } from '../domain/attempt-analysis';
-import { formatAttemptStamp, formatElapsed, formatOrdinal } from '../domain/duration';
+import type { HistoryRow } from '../domain/attempt-analysis';
+import { formatAttemptStamp, formatElapsed } from '../domain/duration';
 import type { JourneyDepartureGroup, JourneyDepartureGrouping } from '../domain/journey-departure';
 import type { JourneyPoolStatistics } from '../domain/journey-statistics';
+import type { PartialRunRow } from '../product/competitive-segments-view';
 import {
   JourneyStatisticsDashboard,
   type JourneyStatsView,
 } from './JourneyStatisticsDashboard';
-import type { PartialRunRow } from '../product/competitive-segments-view';
-import { styles } from './styles';
+import {
+  historyPbMs,
+  historyRowView,
+  visibleHistoryRows,
+  type HistoryListMode,
+  type HistoryRowView,
+} from './journey-view';
+import {
+  Card,
+  EmptyState,
+  Row,
+  Screen,
+  ScreenHeader,
+  SectionHeader,
+  SegmentedControl,
+} from './primitives';
+import { colors, spacing, typography } from './theme';
 
-type HistoryMode = 'chronological' | 'ranked';
+type HistoryMode = HistoryListMode;
 
 type HistoryScreenProps = {
   title: string;
@@ -32,6 +48,16 @@ type HistoryScreenProps = {
   partialRows?: PartialRunRow[];
 };
 
+function rowValue(view: HistoryRowView): string | undefined {
+  const parts = [view.badge?.label, view.deltaLabel].filter(Boolean);
+  return parts.length > 0 ? parts.join(' · ') : undefined;
+}
+
+/**
+ * History / leaderboard (full route only). Result-first rows; Chronological/Ranked and the
+ * weekday / time-of-day filters keep the existing semantics, ordering and eligibility. Mode and
+ * filter state are owned by AppRoot, so they survive a round trip to an attempt.
+ */
 export function HistoryScreen({
   title,
   statistics,
@@ -51,20 +77,35 @@ export function HistoryScreen({
   const [statsView, setStatsView] = useState<JourneyStatsView>(
     groupFilter?.weekday != null ? 'weekday' : groupFilter?.hourBucket != null ? 'time-of-day' : 'overall',
   );
-  const visibleBase = mode === 'ranked' ? rankedRows : rows;
-  const visible =
-    groupFilter == null
-      ? visibleBase
-      : visibleBase.filter((row) => groupFilter.attemptIds.includes(row.attemptId));
+  const [filtersOpen, setFiltersOpen] = useState(groupFilter != null);
+  const visible = visibleHistoryRows({ mode, rows, rankedRows, groupFilter });
+  const pbMs = historyPbMs(rows, statistics);
 
   return (
-    <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Pressable accessibilityRole="button" onPress={onBack}>
-          <Text style={styles.kicker}>← JOURNEY</Text>
-        </Pressable>
-        <Text style={styles.title}>{title}</Text>
-        <Text style={styles.subtitle}>Attempt history</Text>
+    <Screen
+      contentStyle={{ gap: spacing.md }}
+      header={<ScreenHeader title={title} subtitle="History and leaderboard" onBack={onBack} backLabel="Journey" />}
+    >
+      <SegmentedControl
+        accessibilityLabel="History order"
+        selectedId={mode}
+        onSelect={onChangeMode}
+        options={[
+          { id: 'chronological', label: 'Chronological' },
+          { id: 'ranked', label: 'Ranked' },
+        ]}
+      />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: filtersOpen }}
+        onPress={() => setFiltersOpen((open) => !open)}
+        style={{ minHeight: 48, justifyContent: 'center' }}
+      >
+        <Text style={{ ...typography.bodyStrong, color: colors.info }}>
+          {filtersOpen ? '▾' : '▸'} Weekday and time-of-day filters
+        </Text>
+      </Pressable>
+      {filtersOpen ? (
         <JourneyStatisticsDashboard
           statistics={statistics}
           grouping={grouping}
@@ -78,90 +119,65 @@ export function HistoryScreen({
           selectedGroupKey={groupFilter?.key ?? null}
           onSelectGroup={onSelectGroup}
         />
-        {groupFilter ? (
-          <Pressable accessibilityRole="button" onPress={() => onSelectGroup(null)}>
-            <Text style={styles.mutedText}>Showing {groupFilter.label} · Clear group</Text>
-          </Pressable>
-        ) : null}
-        <View style={styles.toggleRow}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => onChangeMode('chronological')}
-            style={[styles.toggleChip, mode === 'chronological' ? styles.toggleChipSelected : null]}
-          >
-            <Text style={styles.toggleChipText}>Chronological</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => onChangeMode('ranked')}
-            style={[styles.toggleChip, mode === 'ranked' ? styles.toggleChipSelected : null]}
-          >
-            <Text style={styles.toggleChipText}>Ranked</Text>
-          </Pressable>
-        </View>
-        {visible.length === 0 ? (
-          <Text style={styles.emptyText}>No attempts to show for this journey.</Text>
-        ) : (
-          visible.map((row) => (
-            <Pressable
-              key={row.attemptId}
-              accessibilityRole="button"
-              disabled={busy}
-              onPress={() => onOpenAttempt(row.attemptId)}
-              style={styles.card}
-            >
-              <Text style={styles.cardTitle}>{formatAttemptStamp(row.finishedAtMs ?? row.armedAtMs)}</Text>
-              <Text style={styles.cardMeta}>{historyMeta(row)}</Text>
-              {!row.eligible && row.unavailabilityReason ? (
-                <Text style={styles.warningText}>{describeUnavailability(row.unavailabilityReason)}</Text>
-              ) : null}
-            </Pressable>
-          ))
-        )}
-        {partialRows.length > 0 ? (
-          <View accessibilityLabel="Partial runs">
-            <Text style={styles.sectionLabel}>PARTIAL RUNS</Text>
-            <Text style={styles.mutedText}>
-              These started at a checkpoint (or were moved to one after the run). They are not part of the full-route ranking, personal best or statistics.
-            </Text>
-            {partialRows.map((row) => (
-              <Pressable
+      ) : null}
+      {groupFilter ? (
+        <Pressable accessibilityRole="button" onPress={() => onSelectGroup(null)} style={{ minHeight: 48, justifyContent: 'center' }}>
+          <Text style={{ ...typography.caption, color: colors.textMuted }}>
+            Showing {groupFilter.label} · Clear group
+          </Text>
+        </Pressable>
+      ) : null}
+      {visible.length === 0 ? (
+        <EmptyState title="No attempts to show" message="No attempts to show for this journey." />
+      ) : (
+        <Card>
+          {visible.map((row, index) => {
+            const view = historyRowView(row, pbMs);
+            return (
+              <Row
                 key={row.attemptId}
-                accessibilityRole="button"
+                separator={index < visible.length - 1}
                 disabled={busy}
+                label={view.primary}
+                detail={[view.stamp, view.warning].filter(Boolean).join(' · ')}
+                value={rowValue(view)}
+                valueTone={view.badge?.tone === 'success' ? 'success' : undefined}
+                accessibilityLabel={`Open attempt ${view.primary}, ${view.stamp}${view.badge ? `, ${view.badge.label}` : ''}`}
                 onPress={() => onOpenAttempt(row.attemptId)}
-                style={styles.card}
-              >
-                <Text style={styles.cardTitle}>{formatAttemptStamp(row.finishedAtMs ?? row.armedAtMs)}</Text>
-                <Text style={styles.cardMeta}>
-                  {row.label}
-                  {row.startCheckpointName ? ` · from ${row.startCheckpointName}` : ''}
-                  {row.officialTimeMs != null ? ` · ${formatElapsed(row.officialTimeMs)}` : ''}
-                  {row.corrected && row.recordedTimeMs != null ? ` · recorded ${formatElapsed(row.recordedTimeMs)}` : ''}
-                </Text>
-              </Pressable>
+              />
+            );
+          })}
+        </Card>
+      )}
+      {partialRows.length > 0 ? (
+        <>
+          <SectionHeader title="PARTIAL RUNS" />
+          <Text style={{ ...typography.caption, color: colors.textMuted }}>
+            These started at a checkpoint (or were moved to one after the run). They are not part of the full-route ranking, personal best or statistics.
+          </Text>
+          <Card>
+            {partialRows.map((row, index) => (
+              <Row
+                key={row.attemptId}
+                separator={index < partialRows.length - 1}
+                disabled={busy}
+                label={row.officialTimeMs != null ? formatElapsed(row.officialTimeMs) : row.label}
+                detail={[
+                  formatAttemptStamp(row.finishedAtMs ?? row.armedAtMs),
+                  row.officialTimeMs != null ? row.label : null,
+                  row.startCheckpointName ? `from ${row.startCheckpointName}` : null,
+                  row.corrected && row.recordedTimeMs != null ? `recorded ${formatElapsed(row.recordedTimeMs)}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+                accessibilityLabel={`Open partial run ${row.label}`}
+                onPress={() => onOpenAttempt(row.attemptId)}
+              />
             ))}
-          </View>
-        ) : null}
-        {error ? <Text style={styles.errorText}>{error}</Text> : null}
-      </ScrollView>
-    </View>
+          </Card>
+        </>
+      ) : null}
+      {error ? <Text style={{ ...typography.body, color: colors.danger }}>{error}</Text> : null}
+    </Screen>
   );
-}
-
-function historyMeta(row: HistoryRow): string {
-  if (row.incompleteLabel) {
-    return row.incompleteLabel;
-  }
-  if (!row.eligible || row.officialTimeMs == null) {
-    return 'Unavailable';
-  }
-  const time = formatElapsed(row.officialTimeMs);
-  if (row.isPb) {
-    return `${time} · PB`;
-  }
-  if (row.rank != null) {
-    return `${time} · ${formatOrdinal(row.rank)}`;
-  }
-  return time;
 }

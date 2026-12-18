@@ -1,4 +1,4 @@
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import {
   heatLegendText,
@@ -7,19 +7,8 @@ import {
   type DelayHeatViewState,
 } from '../domain/delay-heatmap';
 import { formatElapsed } from '../domain/duration';
+import { Card, Chip, SecondaryButton } from './primitives';
 import { styles } from './styles';
-
-function Chip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={onPress}
-      style={[styles.toggleChip, selected ? styles.toggleChipSelected : null]}
-    >
-      <Text style={styles.toggleChipText}>{label}</Text>
-    </Pressable>
-  );
-}
 
 /** Heat panel for the heatmap view. The caller renders it only while that view is active. */
 export function JourneyDelayHeat({
@@ -69,7 +58,7 @@ export function JourneyDelayHeat({
               : ''}
           </Text>
           {selected ? (
-            <View style={styles.card}>
+            <Card>
               <Text style={styles.cardTitle}>
                 Waited on {selected.waitedAttempts} of {selected.encounteredAttempts} attempts here
               </Text>
@@ -77,10 +66,11 @@ export function JourneyDelayHeat({
                 Typical wait {formatElapsed(selected.medianWaitMs)} · {formatElapsed(selected.totalWaitMs)} total
                 confirmed waiting
               </Text>
-              <Pressable accessibilityRole="button" onPress={() => onOpenHotspot(selected.hotspotId)}>
-                <Text style={styles.kicker}>VIEW RECURRING WAIT DETAILS</Text>
-              </Pressable>
-            </View>
+              <SecondaryButton
+                label="VIEW RECURRING WAIT DETAILS"
+                onPress={() => onOpenHotspot(selected.hotspotId)}
+              />
+            </Card>
           ) : (
             <Text style={styles.mutedText}>Tap a heat spot on the map for a summary.</Text>
           )}

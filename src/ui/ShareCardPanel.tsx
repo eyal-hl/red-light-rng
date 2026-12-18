@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { ScrollView, Switch, Text, View } from 'react-native';
 
 import type { LatLng } from '../domain/geo';
 import {
@@ -13,6 +13,7 @@ import {
 import { createShareCardExporter } from '../product/share-card-export';
 import { createExpoShareCardGateway } from './expo-share-card-gateway';
 import { ShareCard } from './ShareCard';
+import { PrimaryButton, SecondaryButton } from './primitives';
 import { styles } from './styles';
 import type { View as RNView } from 'react-native';
 
@@ -87,24 +88,20 @@ export function ShareCardPanel({ input, routePath, onClose }: Props) {
       <Text style={styles.mutedText}>{SHARE_CARD_PRIVACY_NOTE}</Text>
       {message ? <Text style={styles.warningText}>{message}</Text> : null}
       <View style={styles.actions}>
-        <Pressable
-          accessibilityRole="button"
+        <PrimaryButton
+          label="SHARE IMAGE"
           accessibilityLabel="Open the share sheet"
+          width="inline"
           disabled={sharing}
           onPress={() => void onShare()}
-          style={[styles.button, styles.primaryButton, sharing ? styles.disabledButton : null]}
-        >
-          <Text style={styles.buttonText}>SHARE IMAGE</Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
+        />
+        <SecondaryButton
+          label="CLOSE"
           accessibilityLabel="Close share preview"
+          width="inline"
           disabled={sharing}
           onPress={onClose}
-          style={[styles.button, styles.secondaryButton]}
-        >
-          <Text style={styles.buttonText}>CLOSE</Text>
-        </Pressable>
+        />
       </View>
     </View>
   );

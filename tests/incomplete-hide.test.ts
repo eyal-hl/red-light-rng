@@ -274,7 +274,7 @@ describe('hiding incomplete attempts', () => {
     const stored = await workspace.getAttempt(completed!.id);
     assert.equal(stored?.hiddenIncomplete, false);
     assert.equal(stored?.lifecycle, 'completed');
-    const resultScreen = readFileSync('src/ui/AttemptResultScreen.tsx', 'utf8');
+    const resultScreen = readFileSync('src/ui/ResultScreen.tsx', 'utf8') + readFileSync('src/ui/result-presentation.ts', 'utf8');
     assert.match(resultScreen, /canHideIncompleteAttempt/);
     assert.match(resultScreen, /HIDE INCOMPLETE/);
     assert.match(readFileSync('src/ui/AppRoot.tsx', 'utf8'), /HIDE_INCOMPLETE_TITLE/);

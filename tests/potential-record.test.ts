@@ -366,15 +366,15 @@ for (const kind of ['memory', 'sqlite'] as const) {
 describe('potential record UI wiring (#81)', () => {
   const read = (path: string) => readFileSync(path, 'utf8');
   const panel = read('src/ui/PotentialRecordPanel.tsx');
-  const result = read('src/ui/AttemptResultScreen.tsx');
+  const result = read('src/ui/ResultScreen.tsx');
   const service = read('src/product/competitive-segments.ts');
 
   it('is shown for completed partial runs next to the segments, loaded asynchronously and labeled hypothetical', () => {
-    assert.match(result, /segments && isPartialAttempt\(attempt\) && completed/);
+    assert.match(result, /segments && completed && \(presentation\.mode === 'partial' \|\| presentation\.mode === 'corrected'\)/);
     assert.match(result, /<PotentialRecordPanel\s+key=\{`potential-\$\{attempt\.id\}-/);
     assert.match(panel, /useEffect\(/);
     assert.match(panel, /loadPotentialRecord\(attempt\.id\)/);
-    assert.match(panel, /HYPOTHETICAL/);
+    assert.match(panel, /Hypothetical/);
     assert.match(panel, /POTENTIAL_RECORD_DISCLAIMER/);
     assert.match(panel, /describePotentialRecord/);
     assert.match(panel, /if \(!view \|\| view\.state === 'not_applicable'\) \{\s*return null;/);

@@ -392,9 +392,12 @@ describe('share card model (#42)', () => {
   });
 
   it('the detail screen offers Share only for shareable attempts', () => {
-    const screen = read('src/ui/AttemptResultScreen.tsx');
-    assert.match(screen, /const shareable = completed && canShareAttempt\(shareInput\)/);
-    assert.match(screen, /shareable && shareOpen !== attempt\.id/);
+    const flow = read('src/ui/ResultFlow.tsx');
+    const selector = read('src/ui/result-presentation.ts');
+    assert.match(selector, /shareCardEligibility\(\{/);
+    assert.match(flow, /const shareable = presentation\.share\.shareable/);
+    assert.match(flow, /shareable && shareOpen !== attempt\.id/);
+    assert.match(flow, /shareable && shareOpen === attempt\.id/);
   });
 });
 

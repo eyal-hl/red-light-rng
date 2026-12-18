@@ -154,7 +154,8 @@ describe('UI wiring (#81)', () => {
   const app = read('src/ui/AppRoot.tsx');
   const journey = read('src/ui/JourneyDetailScreen.tsx');
   const boards = read('src/ui/JourneySegmentBoards.tsx');
-  const result = read('src/ui/AttemptResultScreen.tsx');
+  const result = read('src/ui/AnalysisScreen.tsx');
+  const flow = read('src/ui/ResultFlow.tsx');
   const panel = read('src/ui/AttemptSegmentsPanel.tsx');
   const history = read('src/ui/HistoryScreen.tsx');
   const checkpoints = read('src/ui/CheckpointsScreen.tsx');
@@ -166,7 +167,7 @@ describe('UI wiring (#81)', () => {
     assert.match(app, /<CheckpointsScreen/);
     assert.match(app, /onOpenCheckpoints=\{workspace\.segments \? onOpenCheckpoints : undefined\}/);
     assert.match(read('src/ui/system-back.ts'), /case 'checkpoints':\s*return 'leaveCheckpointsToJourney'/);
-    assert.match(app, /leaveCheckpointsToJourney,\s*\}\),/s);
+    assert.match(app, /leaveCheckpointsToJourney,\s*leaveAnalysisToResult,\s*leaveDiagnosticsToAnalysis,\s*\}, resultSubView\),/s);
     assert.doesNotMatch(read('src/ui/HomeScreen.tsx'), /CheckpointsScreen|CHECKPOINTS & SEGMENTS/);
   });
 
@@ -202,15 +203,16 @@ describe('UI wiring (#81)', () => {
   it('the journey screen keeps the full route as the default and renders nothing extra without checkpoints', () => {
     assert.match(journey, /segments && onOpenCheckpoints && onOpenSegmentAttempt/);
     assert.match(journey, /onOpenCheckpoints \? \(/);
-    assert.match(boards, /useState<string>\(FULL_ROUTE_SELECTION\)/);
-    assert.match(boards, /if \(!result \|\| !result\.config \|\| result\.config\.checkpoints\.length === 0\) \{\s*return null;/);
+    // Redesign 2.0: the selection is owned by the dashboard (one selector drives every section), defaults to Full route.
+    assert.match(journey, /selectedBoard = FULL_ROUTE_SELECTION/);
+    assert.match(boards, /availability === 'none' \|\| availability === 'loading'\) \{\s*return null;/);
     assert.match(boards, /grouping\.weekdayGroups/);
     assert.match(boards, /grouping\.hourGroups/);
     assert.match(boards, /'ranked'/);
-    assert.match(boards, /sourceLabel\(entry\.attemptKind\)/);
-    assert.match(boards, /onOpenAttempt\(entry\.attemptId, board\.key\)/);
+    assert.match(read('src/ui/journey-view.ts'), /sourceLabel\(entry\.attemptKind\)/);
+    assert.match(journey, /onOpenSegmentAttempt\(row\.attemptId, row\.segmentKey\)/);
     // The existing HISTORY button and stats are untouched.
-    assert.match(journey, /<Text style=\{styles\.buttonText\}>HISTORY<\/Text>/);
+    assert.match(journey, /<PrimaryButton label="HISTORY"/);
     assert.match(journey, /<JourneyStatisticsDashboard/);
   });
 
@@ -221,16 +223,19 @@ describe('UI wiring (#81)', () => {
     assert.match(result, /pathVariants=\{segmentHighlightLines\}/);
   });
 
-  it('post-run segments load asynchronously inside their own component and never gate back/done', () => {
-    assert.match(panel, /useEffect\(/);
-    assert.match(panel, /\.loadAttemptSegments\(attempt\.id, \{ deriveIfMissing \}\)/);
-    assert.match(result, /<AttemptSegmentsPanel\s+key=\{`\$\{attempt\.id\}-\$\{attempt\.startCorrection\?\.crossingAtMs \?\? 'none'\}`\}/);
-    assert.match(app, /segments=\{workspace\.segments\}\s+deriveSegmentsIfMissing/);
+  it('post-run segments load once, asynchronously, in the result flow and never gate back/done', () => {
+    assert.match(flow, /\.loadAttemptSegments\(attempt\.id, \{ deriveIfMissing: deriveSegmentsIfMissing \}\)/);
+    assert.match(flow, /useEffect\(/);
+    assert.match(flow, /const loadKey = `\$\{attempt\.id\}\|\$\{correctionKey\}\|\$\{retryNonce\}`/);
+    assert.match(result, /<AttemptSegmentsPanel/);
+    assert.doesNotMatch(panel, /loadAttemptSegments/, 'the panel only presents the shared load (no duplicate fetch)');
+    assert.match(app, /segments=\{workspace\.segments\}/);
+    assert.match(app, /deriveSegmentsIfMissing=\{screen\.kind === 'attempt-result'\}/);
+    assert.match(app, /<ResultFlow\s+key=\{attemptResult\.id\}/);
     assert.doesNotMatch(app.slice(app.indexOf('const showAttemptResult')), /loadAttemptSegments/);
     // Only the post-run screen may derive on demand; history/detail show stale instead of backfilling.
-    const detail = app.slice(app.indexOf("screen.kind === 'attempt-detail' && attemptResult"));
-    assert.doesNotMatch(detail.slice(0, detail.indexOf('onDone')), /deriveSegmentsIfMissing/);
-    assert.match(panel, /Segment times could not be loaded\./);
+    assert.match(panel, /Segment times could not be loaded/);
+    assert.match(panel, /onRetry=\{onRetry\}/);
   });
 
   it('history lists partial runs in a separate labeled section and passes {kind: all} only where partials belong', () => {
@@ -257,7 +262,8 @@ describe('partial start UI wiring (#81)', () => {
   it('the start panel renders nothing without configured journeys, so plain START is the default', () => {
     assert.match(panel, /if \(!journeys \|\| journeys\.length === 0 \|\| !activeJourney \|\| activeKey == null\) \{\s*return null;/);
     assert.match(home, /\{startPanel\}/);
-    assert.match(home, /<Text style=\{styles\.buttonText\}>START<\/Text>/, 'the original START button is untouched');
+    assert.match(home, /label="START"/, 'the one START button is the same plain START');
+    assert.equal((home.match(/label="START"/g) ?? []).length, 1);
     assert.match(app, /onStart=\{\(\) => \{\s*void onStartAttempt\(\);/);
     assert.match(app, /workspace\.startAttempt\(\)/, 'plain START takes no options');
   });

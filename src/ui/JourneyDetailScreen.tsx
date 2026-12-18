@@ -3,12 +3,14 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { delayHeatViewState, type DelayHeatMode } from '../domain/delay-heatmap';
 import { rankDelayHotspots, visibleDelayHotspots, type DelayHotspotOrder } from '../domain/delay-hotspots';
-import { formatElapsed } from '../domain/duration';
+import { formatAttemptStamp, formatElapsed } from '../domain/duration';
 import type { JourneyDepartureGroup, JourneyDepartureGrouping } from '../domain/journey-departure';
-import type { JourneyHistoryRow, JourneyPoolSummary } from '../domain/journey-analysis';
+import type { HistoryRow } from '../domain/attempt-analysis';
+import type { JourneyPoolSummary } from '../domain/journey-analysis';
 import type { JourneyPoolStatistics } from '../domain/journey-statistics';
 import type { JourneyPathVariantSummary } from '../domain/path-variant-discovery';
 import { placeZone, type Place } from '../domain/place';
+import type { SegmentBoardSort } from '../domain/segment-leaderboard';
 import type { JourneyHotspotsState } from '../product/journey-navigation';
 import {
   createJourneyWaitViewState,
@@ -24,17 +26,40 @@ import { delayHeatMapFeatures, delayHotspotMapMarkers } from '../map/hotspot-dis
 import { RouteMap } from '../map/RouteMap';
 import { pathVariantDisplayStyle, pathVariantDisplayStyles, pathVariantsToMapLines } from '../map/path-variant-display';
 import type { CompetitiveSegmentsService } from '../product/competitive-segments';
+import { FULL_ROUTE_SELECTION } from '../product/competitive-segments-view';
 import { DeferredMapSlot } from './DeferredMapSlot';
-import { JourneySegmentBoards } from './JourneySegmentBoards';
+import { JourneyBoardSelector, SegmentBoardControls, useSegmentBoards } from './JourneySegmentBoards';
 import { JourneyDelayHeat } from './JourneyDelayHeat';
 import { JourneyDelayHotspots } from './JourneyDelayHotspots';
 import { JourneyWaitViewSwitch } from './JourneyWaitViewSwitch';
 import {
   durationOrDash,
-  JourneyStatRow,
   JourneyStatisticsDashboard,
   type JourneyStatsView,
 } from './JourneyStatisticsDashboard';
+import {
+  DEFAULT_SEGMENT_FILTER,
+  deltaLabel,
+  fullRouteSectionsVisible,
+  leaderboardPreview,
+  leaderboardRowBadge,
+  resolveSegmentFilterGroup,
+  selectBoardView,
+  type BoardView,
+  type JourneySegmentFilter,
+} from './journey-view';
+import {
+  Card,
+  EmptyState,
+  PrimaryButton,
+  Row,
+  Screen,
+  ScreenHeader,
+  SecondaryButton,
+  SectionHeader,
+  StatValue,
+} from './primitives';
+import { colors, spacing, typography } from './theme';
 import { styles } from './styles';
 
 type JourneyDetailScreenProps = {
@@ -43,7 +68,8 @@ type JourneyDetailScreenProps = {
   summary: JourneyPoolSummary;
   statistics: JourneyPoolStatistics;
   grouping: JourneyDepartureGrouping;
-  history: JourneyHistoryRow[];
+  /** Canonical #80 ranked history rows (eligible only), already sorted; never re-sorted here. */
+  rankedHistory: HistoryRow[];
   pathVariants: JourneyPathVariantSummary[];
   hotspots: JourneyHotspotsState;
   busy: boolean;
@@ -52,7 +78,18 @@ type JourneyDetailScreenProps = {
   onHistory: () => void;
   onOpenGroupAttempts: (group: JourneyDepartureGroup) => void;
   onOpenPathVariant: (routeId: string) => void;
+  /** Opens the exact original attempt (history context, returns to this dashboard). */
   onOpenHotspotAttempt: (attemptId: string) => void;
+  /** Re-runs the recurring-wait analysis after a failure. Independent of the rest of the page. */
+  onRetryHotspots?: () => void;
+  /** Selected board key (`full` or a segment key). Owned by AppRoot so it survives a detail round trip. */
+  selectedBoard?: string;
+  onSelectBoard?: (key: string) => void;
+  /** Segment filter / order / expansion, owned by AppRoot so it survives a detail round trip. */
+  segmentFilter?: JourneySegmentFilter;
+  onSegmentFilterChange?: (filter: JourneySegmentFilter) => void;
+  /** Record a new path variant (same action as the Journeys tab). */
+  onRecordPathVariant?: () => void;
   /** Competitive checkpoints (#81). Omitted: the screen is exactly the pre-feature screen. */
   segments?: CompetitiveSegmentsService;
   segmentsRefreshKey?: number;
@@ -60,13 +97,49 @@ type JourneyDetailScreenProps = {
   onOpenSegmentAttempt?: (attemptId: string, segmentKey: string) => void;
 };
 
+function BoardHero({ view, filterLabel, staleNote }: { view: BoardView; filterLabel: string | null; staleNote: string | null }) {
+  return (
+    <Card variant="raised" accessibilityLabel={`${view.title} board`}>
+      <Text style={{ ...typography.label, color: colors.textMuted, letterSpacing: 1.2 }}>
+        {view.title.toUpperCase()}
+      </Text>
+      <View style={{ marginTop: spacing.sm }}>
+        <StatValue label="PB" value={durationOrDash(view.pbMs)} size="display" />
+      </View>
+      {filterLabel ? (
+        <Text style={{ ...typography.caption, color: colors.textMuted }}>Filtered: {filterLabel}</Text>
+      ) : null}
+      {view.empty ? (
+        <Text style={{ ...typography.caption, color: colors.textMuted, marginTop: spacing.sm }}>
+          {view.kind === 'segment'
+            ? `No eligible results for this segment${filterLabel ? ' with this filter' : ''} yet.${staleNote ? ` ${staleNote}` : ''}`
+            : 'No completed attempts yet.'}
+        </Text>
+      ) : (
+        <View style={{ marginTop: spacing.sm }}>
+          <Row label="Median" value={durationOrDash(view.medianMs)} />
+          <Row label={view.kind === 'full' ? 'Attempts' : 'Eligible runs'} value={String(view.count)} />
+          <Row
+            label="Last"
+            value={
+              view.lastMs == null
+                ? '—'
+                : `${formatElapsed(view.lastMs)}${view.lastRank != null ? ` · #${view.lastRank}` : ''}`
+            }
+          />
+        </View>
+      )}
+    </Card>
+  );
+}
+
 export function JourneyDetailScreen({
   origin,
   destination,
   summary,
   statistics,
   grouping,
-  history,
+  rankedHistory,
   pathVariants,
   hotspots,
   busy,
@@ -76,12 +149,67 @@ export function JourneyDetailScreen({
   onOpenGroupAttempts,
   onOpenPathVariant,
   onOpenHotspotAttempt,
+  onRetryHotspots,
+  selectedBoard = FULL_ROUTE_SELECTION,
+  onSelectBoard,
+  segmentFilter: hostSegmentFilter,
+  onSegmentFilterChange,
+  onRecordPathVariant,
   segments,
   segmentsRefreshKey,
   onOpenCheckpoints,
   onOpenSegmentAttempt,
 }: JourneyDetailScreenProps) {
   const [statsView, setStatsView] = useState<JourneyStatsView>('overall');
+  // Local fallback so the selector still works when a host does not own the selection.
+  const [localBoard, setLocalBoard] = useState(selectedBoard);
+  const requestedBoard = onSelectBoard ? selectedBoard : localBoard;
+  const chooseBoard = (key: string) => {
+    setLocalBoard(key);
+    onSelectBoard?.(key);
+  };
+  const [localFilter, setLocalFilter] = useState<JourneySegmentFilter>(DEFAULT_SEGMENT_FILTER);
+  const segmentFilter = onSegmentFilterChange && hostSegmentFilter ? hostSegmentFilter : localFilter;
+  const updateSegmentFilter = (patch: Partial<JourneySegmentFilter>) => {
+    const next = { ...segmentFilter, ...patch };
+    setLocalFilter(next);
+    onSegmentFilterChange?.(next);
+  };
+  const segmentGroup = useMemo(
+    () => resolveSegmentFilterGroup(grouping, segmentFilter.groupKey),
+    [grouping, segmentFilter.groupKey],
+  );
+  const segmentSort: SegmentBoardSort = segmentFilter.sort;
+  const leaderboardExpanded = segmentFilter.expanded;
+  const setLeaderboardExpanded = (expanded: boolean) => updateSegmentFilter({ expanded });
+  const segmentsEnabled = segments && onOpenCheckpoints && onOpenSegmentAttempt ? segments : undefined;
+  const boardsState = useSegmentBoards(
+    segmentsEnabled,
+    {
+      originPlaceId: origin.id,
+      destinationPlaceId: destination.id,
+      transportationMode: summary.transportationMode,
+    },
+    { group: segmentGroup, sort: segmentSort, refreshKey: segmentsRefreshKey },
+  );
+  const boardView = useMemo(
+    () =>
+      selectBoardView({
+        selection: requestedBoard,
+        boards: boardsState.result?.boards ?? [],
+        boardsLoaded: boardsState.result != null,
+        full: { summary, statistics, rankedRows: rankedHistory },
+      }),
+    [boardsState.result, rankedHistory, requestedBoard, statistics, summary],
+  );
+  const onSegmentBoard = boardView.kind === 'segment';
+  const showFullRouteSections = fullRouteSectionsVisible(boardView);
+  const staleNote =
+    boardsState.result?.status.needsRecalculation === true ? 'Recalculate segments to time past runs.' : null;
+  const preview = leaderboardPreview(boardView.rows, leaderboardExpanded);
+  const hiddenRowCount = boardView.rows.length - preview.length;
+  const canExpandLeaderboard = leaderboardExpanded || boardView.rows.length > preview.length;
+
   const variantStyles = pathVariantDisplayStyles(pathVariants.map((item) => item.route.id));
   const variantMapLines = pathVariantsToMapLines(pathVariants);
   const [hotspotOrder, setHotspotOrder] = useState<DelayHotspotOrder>('total');
@@ -157,16 +285,25 @@ export function JourneyDetailScreen({
   }, [waitView, shownHotspots]);
 
   return (
-    <View style={styles.screen}>
-      <ScrollView ref={scrollRef} nestedScrollEnabled contentContainerStyle={styles.content}>
-        <Pressable accessibilityRole="button" onPress={onBack}>
-          <Text style={styles.kicker}>← JOURNEYS</Text>
-        </Pressable>
-        <Text style={styles.title}>{summary.title}</Text>
-        <Text style={styles.subtitle}>
-          {transportationModeIcon(summary.transportationMode)}{' '}
-          {transportationModeLabel(summary.transportationMode)}
-        </Text>
+    <Screen scrollRef={scrollRef} contentStyle={{ gap: spacing.md }}>
+      <ScreenHeader
+        title={summary.title}
+        subtitle={`${transportationModeIcon(summary.transportationMode)} ${transportationModeLabel(summary.transportationMode)}`}
+        onBack={onBack}
+        backLabel="Journeys"
+      />
+        <JourneyBoardSelector
+          state={boardsState}
+          active={boardView.key}
+          fellBack={boardView.fellBack}
+          onSelect={(key) => {
+            setLeaderboardExpanded(false);
+            chooseBoard(key);
+          }}
+          onOpenCheckpoints={onOpenCheckpoints ?? (() => undefined)}
+        />
+        <BoardHero view={boardView} filterLabel={onSegmentBoard ? (segmentGroup?.label ?? null) : null} staleNote={staleNote} />
+        {showFullRouteSections ? (
         <View style={styles.mapSlot}>
           <DeferredMapSlot style={styles.editorMap}>
             <RouteMap
@@ -188,34 +325,112 @@ export function JourneyDetailScreen({
             />
           </DeferredMapSlot>
         </View>
-        <JourneyStatRow label="PB" value={durationOrDash(statistics.pbTimeMs ?? summary.pbTimeMs)} />
-        <JourneyStatRow label="Last" value={durationOrDash(statistics.latestTimeMs ?? summary.lastTimeMs)} />
-        <JourneyStatRow label="Attempts" value={String(statistics.validAttemptCount)} />
-        {segments && onOpenCheckpoints && onOpenSegmentAttempt ? (
-          <JourneySegmentBoards
-            segments={segments}
-            pool={{
-              originPlaceId: origin.id,
-              destinationPlaceId: destination.id,
-              transportationMode: summary.transportationMode,
-            }}
+        ) : null}
+        {onSegmentBoard ? (
+          <SegmentBoardControls
             grouping={grouping}
-            refreshKey={segmentsRefreshKey}
-            onOpenCheckpoints={onOpenCheckpoints}
-            onOpenAttempt={onOpenSegmentAttempt}
+            group={segmentGroup}
+            onGroup={(group) => updateSegmentFilter({ groupKey: group?.key ?? null, expanded: false })}
+            sort={segmentSort}
+            onSort={(sort) => updateSegmentFilter({ sort })}
           />
         ) : null}
-        <JourneyStatisticsDashboard
-          statistics={statistics}
-          grouping={grouping}
-          view={statsView}
-          onChangeView={setStatsView}
-          onSelectGroup={(group) => {
-            if (group) {
-              onOpenGroupAttempts(group);
+        <View accessibilityLabel="Leaderboard preview">
+          <SectionHeader
+            title="Leaderboard"
+            trailing={
+              onSegmentBoard ? (
+                canExpandLeaderboard ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => setLeaderboardExpanded(!leaderboardExpanded)}
+                    hitSlop={8}
+                    style={linkTarget}
+                  >
+                    <Text style={{ ...typography.label, color: colors.info }}>
+                      {leaderboardExpanded ? 'SHOW FEWER' : `SHOW ALL ${boardView.rows.length}`}
+                    </Text>
+                  </Pressable>
+                ) : null
+              ) : (
+                <Pressable accessibilityRole="button" disabled={busy} onPress={onHistory} hitSlop={8} style={linkTarget}>
+                  <Text style={{ ...typography.label, color: colors.info }}>SEE ALL HISTORY ›</Text>
+                </Pressable>
+              )
             }
-          }}
-        />
+          />
+          {preview.length === 0 ? (
+            <EmptyState
+              title="No ranked results yet"
+              message={
+                onSegmentBoard
+                  ? 'Results appear here once runs have times for this segment.'
+                  : 'Complete a full-route run to start the leaderboard.'
+              }
+            />
+          ) : (
+            <Card>
+              {preview.map((row, index) => (
+                <Row
+                  key={row.id}
+                  separator={index < preview.length - 1}
+                  disabled={busy}
+                  label={formatElapsed(row.timeMs)}
+                  detail={[row.sourceLabel, row.endedAtMs != null ? formatAttemptStamp(row.endedAtMs) : null, deltaLabel(row.deltaMs)]
+                    .filter(Boolean)
+                    .join(' · ')}
+                  value={leaderboardRowBadge(row)}
+                  valueTone={row.isPb ? 'success' : undefined}
+                  accessibilityLabel={`Open ${row.sourceLabel ?? 'run'} ${formatElapsed(row.timeMs)}, ${leaderboardRowBadge(row)}`}
+                  onPress={() =>
+                    row.segmentKey != null && onOpenSegmentAttempt
+                      ? onOpenSegmentAttempt(row.attemptId, row.segmentKey)
+                      : onOpenHotspotAttempt(row.attemptId)
+                  }
+                />
+              ))}
+              {onSegmentBoard && hiddenRowCount > 0 ? (
+                <Text style={{ ...typography.caption, color: colors.textMuted }}>
+                  +{hiddenRowCount} more on this board
+                </Text>
+              ) : null}
+            </Card>
+          )}
+        </View>
+        {onSegmentBoard ? (
+          <Card variant="outlined" accessibilityLabel="Full route sections hidden">
+            <Text style={{ ...typography.caption, color: colors.textMuted }}>
+              Full route statistics, route analytics, path variants and history are not shown for a segment board.
+              Use the filters and order above for this segment&apos;s results.
+            </Text>
+            <View style={{ marginTop: spacing.sm }}>
+              <SecondaryButton
+                label="SHOW FULL ROUTE"
+                accessibilityLabel="Switch to the full route board"
+                width="inline"
+                onPress={() => {
+                  setLeaderboardExpanded(false);
+                  chooseBoard(FULL_ROUTE_SELECTION);
+                }}
+              />
+            </View>
+          </Card>
+        ) : (
+          <JourneyStatisticsDashboard
+            statistics={statistics}
+            grouping={grouping}
+            view={statsView}
+            onChangeView={setStatsView}
+            onSelectGroup={(group) => {
+              if (group) {
+                onOpenGroupAttempts(group);
+              }
+            }}
+          />
+        )}
+        {showFullRouteSections ? (
+          <>
+        <SectionHeader title="Route analytics" />
         <View
           onLayout={(event) => {
             waitSwitchY.current = event.nativeEvent.layout.y;
@@ -265,6 +480,7 @@ export function JourneyDetailScreen({
               onToggleExpanded={() => setWaitView((state) => ({ ...state, expanded: !state.expanded }))}
               onSelect={selectHotspot}
               onOpenAttempt={onOpenHotspotAttempt}
+              onRetry={onRetryHotspots}
               onListLayout={(y) => {
                 recurringListY.current = y;
                 scrollToPendingHotspot();
@@ -276,23 +492,17 @@ export function JourneyDetailScreen({
             />
           </View>
         ) : null}
-        <Text style={styles.mutedText}>
+        <SectionHeader title="Route variants" />
+        <Text style={{ ...typography.caption, color: colors.textMuted }}>
           Any path between these places counts. Journey PB is the headline. Path variants are optional
           secondary analytics.
         </Text>
         {pathVariants.length > 0 ? (
-          <View>
-            <Text style={styles.sectionLabel}>PATH VARIANTS</Text>
+          <View style={{ gap: spacing.sm }}>
             {pathVariants.map((item) => {
               const variantStyle = variantStyles.get(item.route.id) ?? pathVariantDisplayStyle(item.route.id);
               return (
-                <Pressable
-                  key={item.route.id}
-                  accessibilityRole="button"
-                  disabled={busy}
-                  onPress={() => onOpenPathVariant(item.route.id)}
-                  style={styles.card}
-                >
+                <Card key={item.route.id} disabled={busy} onPress={() => onOpenPathVariant(item.route.id)}>
                   <View style={styles.cardTitleRow}>
                     <View
                       accessibilityLabel={`${item.route.name} path color`}
@@ -308,41 +518,27 @@ export function JourneyDetailScreen({
                     {item.pbTimeMs == null ? '' : ` · variant PB ${formatElapsed(item.pbTimeMs)}`}
                     {item.typicalTimeMs == null ? '' : ` · typical ${formatElapsed(item.typicalTimeMs)}`}
                   </Text>
-                </Pressable>
+                </Card>
               );
             })}
           </View>
+        ) : (
+          <Text style={{ ...typography.caption, color: colors.textMuted }}>No path variants discovered yet.</Text>
+        )}
+        {onRecordPathVariant ? (
+          <SecondaryButton label="RECORD PATH VARIANT" disabled={busy} onPress={onRecordPathVariant} />
         ) : null}
-        {history.slice(0, 3).map((row) => (
-          <View key={row.attemptId} style={styles.card}>
-            <Text style={styles.cardTitle}>
-              {row.officialTimeMs == null ? row.incompleteLabel ?? 'Attempt' : formatElapsed(row.officialTimeMs)}
-            </Text>
-            <Text style={styles.cardMeta}>{row.isPb ? 'PB' : row.rank != null ? `#${row.rank}` : 'Unranked'}</Text>
-          </View>
-        ))}
-        {error ? <Text style={styles.errorText}>{error}</Text> : null}
-        <View style={styles.actions}>
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy}
-            onPress={onHistory}
-            style={[styles.button, styles.primaryButton, busy ? styles.disabledButton : null]}
-          >
-            <Text style={styles.buttonText}>HISTORY</Text>
-          </Pressable>
+          </>
+        ) : null}
+        {error ? <Text style={{ ...typography.body, color: colors.danger }}>{error}</Text> : null}
+        <View style={{ gap: spacing.sm }}>
+          {showFullRouteSections ? <PrimaryButton label="HISTORY" disabled={busy} onPress={onHistory} /> : null}
           {onOpenCheckpoints ? (
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy}
-              onPress={onOpenCheckpoints}
-              style={[styles.button, styles.secondaryButton, busy ? styles.disabledButton : null]}
-            >
-              <Text style={styles.buttonText}>CHECKPOINTS & SEGMENTS</Text>
-            </Pressable>
+            <SecondaryButton label="CHECKPOINTS & SEGMENTS" disabled={busy} onPress={onOpenCheckpoints} />
           ) : null}
         </View>
-      </ScrollView>
-    </View>
+    </Screen>
   );
 }
+
+const linkTarget = { minHeight: 48, justifyContent: 'center' } as const;

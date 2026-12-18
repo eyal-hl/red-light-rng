@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { formatElapsed, reviewDurationMs } from '../domain/duration';
 import { formatDistance } from '../domain/geo';
@@ -7,7 +7,19 @@ import { TRANSPORTATION_MODES } from '../domain/route';
 import type { RouteDerivation } from '../domain/route-derivation';
 import { RouteMap } from '../map/RouteMap';
 import type { TrackingSessionRecord } from '../persistence/location-sample-store';
-import { styles } from './styles';
+import {
+  Card,
+  Chip,
+  ChipRow,
+  PrimaryButton,
+  Row,
+  Screen,
+  ScreenHeader,
+  SecondaryButton,
+  SectionHeader,
+  TextField,
+} from './primitives';
+import { colors, spacing, typography } from './theme';
 
 type ReviewScreenProps = {
   session: TrackingSessionRecord;
@@ -41,102 +53,75 @@ export function ReviewScreen({
   const durationMs = reviewDurationMs(session);
   const saveDisabled = busy || !derivation.saveable || name.trim().length === 0;
 
-  return (
-    <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Pressable accessibilityRole="button" onPress={onBack}>
-          <Text style={styles.kicker}>← YOUR ROUTES</Text>
-        </Pressable>
-        <Text style={styles.title}>Review recording</Text>
-
-        {session.captureOutcome === 'interrupted' ? (
-          <Text style={styles.warningText}>
-            This recording was interrupted. The captured path may be incomplete.
-          </Text>
-        ) : null}
-
-        <View style={styles.mapSlot}>
-          <RouteMap
-            path={derivation.referencePath}
-            startZone={derivation.startZone}
-            finishZone={derivation.finishZone}
-          />
-        </View>
-
-        <View style={styles.statRow}>
-          <Text style={styles.statLabel}>Distance</Text>
-          <Text style={styles.statValue}>
-            {derivation.saveable ? formatDistance(derivation.distanceMeters) : '—'}
-          </Text>
-        </View>
-        <View style={styles.statRow}>
-          <Text style={styles.statLabel}>Recorded</Text>
-          <Text style={styles.statValue}>{durationMs == null ? '—' : formatElapsed(durationMs)}</Text>
-        </View>
-        <View style={styles.statRow}>
-          <Text style={styles.statLabel}>GPS points</Text>
-          <Text style={styles.statValue}>{rawPointCount}</Text>
-        </View>
-
-        {!derivation.saveable ? (
-          <Text style={styles.warningText}>
-            {derivation.reason ?? 'This recording is too short or low-quality to save as a route.'}
-          </Text>
-        ) : null}
-
-        <Text style={styles.sectionLabel}>Route name</Text>
-        <TextInput
-          value={name}
-          onChangeText={onChangeName}
-          placeholder="Home → Work"
-          placeholderTextColor="#6b6f76"
-          style={styles.input}
-        />
-
-        <Text style={styles.sectionLabel}>Mode</Text>
-        <View style={styles.modeRow}>
-          {TRANSPORTATION_MODES.map((item) => {
-            const selected = item.id === mode;
-            return (
-              <Pressable
-                key={item.id}
-                accessibilityRole="button"
-                onPress={() => onChangeMode(item.id)}
-                style={[styles.modeChip, selected ? styles.modeChipSelected : null]}
-              >
-                <Text style={styles.modeChipText}>
-                  {item.icon} {item.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        {error ? <Text style={styles.errorText}>{error}</Text> : null}
-
-        <View style={styles.actions}>
-          <Pressable
-            accessibilityRole="button"
-            disabled={saveDisabled}
-            onPress={onSave}
-            style={[
-              styles.button,
-              styles.primaryButton,
-              saveDisabled ? styles.disabledButton : null,
-            ]}
-          >
-            <Text style={styles.buttonText}>SAVE ROUTE</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            disabled={busy}
-            onPress={onDiscard}
-            style={[styles.button, styles.secondaryButton, busy ? styles.disabledButton : null]}
-          >
-            <Text style={styles.buttonText}>DISCARD</Text>
-          </Pressable>
-        </View>
-      </ScrollView>
+  const footer = (
+    <View style={{ gap: spacing.sm }}>
+      <PrimaryButton label="SAVE ROUTE" disabled={saveDisabled} onPress={onSave} />
+      <SecondaryButton label="DISCARD" disabled={busy} onPress={onDiscard} />
     </View>
   );
+
+  return (
+    <Screen
+      contentStyle={{ gap: spacing.md }}
+      footer={footer}
+      header={<ScreenHeader title="Review recording" onBack={onBack} backLabel="Start" />}
+    >
+      {session.captureOutcome === 'interrupted' ? (
+        <Card variant="caution">
+          <Text style={cautionText}>This recording was interrupted. The captured path may be incomplete.</Text>
+        </Card>
+      ) : null}
+
+      <View style={mapSlot}>
+        <RouteMap
+          path={derivation.referencePath}
+          startZone={derivation.startZone}
+          finishZone={derivation.finishZone}
+        />
+      </View>
+
+      <Card>
+        <Row
+          label="Distance"
+          value={derivation.saveable ? formatDistance(derivation.distanceMeters) : '—'}
+          separator
+        />
+        <Row label="Recorded" value={durationMs == null ? '—' : formatElapsed(durationMs)} separator />
+        <Row label="GPS points" value={String(rawPointCount)} />
+      </Card>
+
+      {!derivation.saveable ? (
+        <Text style={cautionText}>
+          {derivation.reason ?? 'This recording is too short or low-quality to save as a route.'}
+        </Text>
+      ) : null}
+
+      <SectionHeader title="Route name" />
+      <TextField
+        accessibilityLabel="Route name"
+        value={name}
+        onChangeText={onChangeName}
+        placeholder="Home → Work"
+      />
+
+      <SectionHeader title="Mode" />
+      <ChipRow>
+        {TRANSPORTATION_MODES.map((item) => (
+          <Chip
+            key={item.id}
+            label={`${item.icon} ${item.label}`}
+            accessibilityLabel={item.label}
+            selected={item.id === mode}
+            onPress={() => onChangeMode(item.id)}
+          />
+        ))}
+      </ChipRow>
+
+      {error ? <Text style={errorText}>{error}</Text> : null}
+    </Screen>
+  );
 }
+
+const mapSlot = { height: 260 } as const;
+const cautionText = { color: colors.caution, ...typography.body } as const;
+const errorText = { color: colors.danger, ...typography.body } as const;

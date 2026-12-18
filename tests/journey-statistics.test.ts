@@ -398,7 +398,7 @@ describe('journey pool statistics', () => {
     const history = readFileSync('src/ui/HistoryScreen.tsx', 'utf8');
     const active = readFileSync('src/ui/AttemptScreen.tsx', 'utf8');
     assert.match(detail, /JourneyStatisticsDashboard/);
-    assert.match(detail, /PATH VARIANTS/);
+    assert.match(detail, /title="Route variants"/);
     assert.match(detail, /pathVariants/);
     assert.match(history, /JourneyStatisticsDashboard/);
     assert.match(history, /groupFilter/);

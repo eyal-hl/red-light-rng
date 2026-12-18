@@ -373,7 +373,7 @@ describe('journey snapshot presentation', () => {
     );
     const historyScreen = appRoot.slice(
       appRoot.indexOf("{screen.kind === 'history'"),
-      appRoot.indexOf("{screen.kind === 'attempt-detail'"),
+      appRoot.indexOf("{screen.kind === 'editor'"),
     );
     const onOpenJourney = appRoot.slice(
       appRoot.indexOf('const onOpenJourney'),

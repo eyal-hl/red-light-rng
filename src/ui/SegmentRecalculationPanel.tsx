@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import type { CompetitiveCheckpointPool } from '../domain/competitive-checkpoint';
 import { SEGMENT_RECALCULATION_CONFIRM_WARNING } from '../domain/history-recalculation';
@@ -11,7 +11,8 @@ import type {
 } from '../product/competitive-segments';
 import { segmentRecalcSummary } from '../product/competitive-segments-view';
 import type { RecalculationProgress } from '../product/history-recalculation';
-import { styles } from './styles';
+import { Card, PrimaryButton, SecondaryButton } from './primitives';
+import { colors, spacing, typography } from './theme';
 
 const PAUSED_RETRY_MS = 3_000;
 
@@ -130,74 +131,60 @@ export function SegmentRecalculationPanel({ service, segments, pool, onChanged }
   const summary = status ? segmentRecalcSummary(status) : null;
   const otherJob = status?.blockingJobKind === 'history';
 
+  const confirmBlocked = preview?.openAttempt || preview?.candidateCount === 0 || preview?.blockingJobKind === 'history';
+
   return (
-    <View style={styles.card} accessibilityLabel="Segment recalculation">
-      <Text style={styles.cardTitle}>Recalculate segments</Text>
-      <Text style={styles.cardMeta}>
+    <Card accessibilityLabel="Segment recalculation">
+      <Text style={cardTitle}>Recalculate segments</Text>
+      <Text style={mutedText}>
         {summary?.headline ?? 'Checking segment results…'} Manual only; nothing changes until you confirm.
       </Text>
-      {summary?.staleLabel ? <Text style={styles.warningText}>{summary.staleLabel}</Text> : null}
+      {summary?.staleLabel ? <Text style={cautionText}>{summary.staleLabel}</Text> : null}
 
       {preview ? (
-        <View>
-          <Text style={styles.warningText}>{SEGMENT_RECALCULATION_CONFIRM_WARNING}</Text>
-          <Text style={styles.statusText}>
+        <View style={block}>
+          <Text style={cautionText}>{SEGMENT_RECALCULATION_CONFIRM_WARNING}</Text>
+          <Text style={bodyText}>
             {preview.candidateCount} run{preview.candidateCount === 1 ? '' : 's'} will be processed.
           </Text>
           {preview.openAttempt ? (
-            <Text style={styles.errorText}>Finish or cancel the current run before recalculating segments.</Text>
+            <Text style={errorText}>Finish or cancel the current run before recalculating segments.</Text>
           ) : null}
           {preview.blockingJobKind === 'history' ? (
-            <Text style={styles.errorText}>A history recalculation is in progress. Finish or cancel it first.</Text>
+            <Text style={errorText}>A history recalculation is in progress. Finish or cancel it first.</Text>
           ) : null}
-          <View style={styles.actions}>
-            <Pressable
-              accessibilityRole="button"
-              disabled={preview.openAttempt || preview.candidateCount === 0 || preview.blockingJobKind === 'history'}
+          <View style={actionRow}>
+            <PrimaryButton
+              label="CONFIRM RECALCULATION"
+              width="inline"
+              disabled={confirmBlocked}
               onPress={() => void confirm()}
-              style={[
-                styles.button,
-                styles.primaryButton,
-                preview.openAttempt || preview.candidateCount === 0 || preview.blockingJobKind === 'history'
-                  ? styles.disabledButton
-                  : null,
-              ]}
-            >
-              <Text style={styles.buttonText}>CONFIRM RECALCULATION</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" onPress={() => setPreview(null)} style={[styles.button, styles.secondaryButton]}>
-              <Text style={styles.buttonText}>NOT NOW</Text>
-            </Pressable>
+            />
+            <SecondaryButton label="NOT NOW" width="inline" onPress={() => setPreview(null)} />
           </View>
         </View>
       ) : null}
 
       {progress ? <SegmentProgressSummary progress={progress} /> : null}
-      {notice ? <Text style={styles.warningText}>{notice}</Text> : null}
+      {notice ? <Text style={cautionText}>{notice}</Text> : null}
 
-      <View style={styles.actions}>
+      <View style={actionRow}>
         {!preview && !active && summary?.offerRecalculate && !otherJob ? (
-          <Pressable accessibilityRole="button" onPress={() => void openConfirmation()} style={[styles.button, styles.primaryButton]}>
-            <Text style={styles.buttonText}>RECALCULATE SEGMENTS</Text>
-          </Pressable>
+          <PrimaryButton label="RECALCULATE SEGMENTS" width="inline" onPress={() => void openConfirmation()} />
         ) : null}
-        {active && !working ? (
-          <Pressable accessibilityRole="button" onPress={() => void run()} style={[styles.button, styles.primaryButton]}>
-            <Text style={styles.buttonText}>RESUME</Text>
-          </Pressable>
-        ) : null}
+        {active && !working ? <PrimaryButton label="RESUME" width="inline" onPress={() => void run()} /> : null}
         {active ? (
-          <Pressable accessibilityRole="button" onPress={() => void cancel()} style={[styles.button, styles.secondaryButton]}>
-            <Text style={styles.buttonText}>CANCEL RECALCULATION</Text>
-          </Pressable>
+          <SecondaryButton label="CANCEL RECALCULATION" width="inline" onPress={() => void cancel()} />
         ) : null}
         {progress?.canRetryFailed && !working ? (
-          <Pressable accessibilityRole="button" onPress={() => void retryFailed()} style={[styles.button, styles.secondaryButton]}>
-            <Text style={styles.buttonText}>RETRY FAILED ({progress.counts.errors})</Text>
-          </Pressable>
+          <SecondaryButton
+            label={`RETRY FAILED (${progress.counts.errors})`}
+            width="inline"
+            onPress={() => void retryFailed()}
+          />
         ) : null}
       </View>
-    </View>
+    </Card>
   );
 }
 
@@ -215,10 +202,10 @@ function SegmentProgressSummary({ progress }: { progress: RecalculationProgress 
             : 'Cancelled. No results were changed.';
   return (
     <View accessibilityLabel="Segment recalculation progress">
-      <Text style={styles.statusText}>{label}</Text>
-      {job.message ? <Text style={styles.warningText}>{job.message}</Text> : null}
+      <Text style={bodyText}>{label}</Text>
+      {job.message ? <Text style={cautionText}>{job.message}</Text> : null}
       {job.status !== 'cancelled' ? (
-        <Text style={styles.mutedText}>
+        <Text style={mutedText}>
           Processed {counts.processed} of {counts.candidates} · Updated {counts.updated} · Skipped {progress.skippedTotal} ·
           Errors {counts.errors}
         </Text>
@@ -226,3 +213,11 @@ function SegmentProgressSummary({ progress }: { progress: RecalculationProgress 
     </View>
   );
 }
+
+const cardTitle = { color: colors.text, ...typography.bodyStrong } as const;
+const bodyText = { color: colors.textSoft, ...typography.body } as const;
+const mutedText = { color: colors.textMuted, ...typography.caption, marginTop: spacing.xs } as const;
+const cautionText = { color: colors.caution, ...typography.body, marginTop: spacing.sm } as const;
+const errorText = { color: colors.danger, ...typography.body, marginTop: spacing.sm } as const;
+const block = { gap: spacing.xs, marginTop: spacing.sm } as const;
+const actionRow = { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.md } as const;

@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import {
   TRANSPORTATION_MODES,
@@ -7,8 +7,12 @@ import {
   type TransportationMode,
 } from '../domain/route';
 import type { BackupPreview } from '../persistence/backup-format';
+import type { HistoryRecalculationService } from '../product/history-recalculation';
 import { BACKUP_PRIVACY_WARNING, RESTORE_CONFIRM_LABEL, RESTORE_REPLACE_WARNING } from '../product/backup-copy';
-import { styles } from './styles';
+import { HistoryRecalculationPanel } from './HistoryRecalculationPanel';
+import { Card, Chip, ChipRow, DangerButton, Row, Screen, ScreenHeader, SecondaryButton, SectionHeader } from './primitives';
+import { settingsGroupTitle } from './settings-groups';
+import { colors, spacing, typography } from './theme';
 
 export type RestorePreviewView = {
   fileName: string;
@@ -21,7 +25,14 @@ type SettingsScreenProps = {
   error: string | null;
   notice?: string | null;
   restorePreview?: RestorePreviewView | null;
-  onBack: () => void;
+  /** Number of active saved places, shown as the Places row value. */
+  placeCount?: number;
+  /** Manual, resumable history recalculation (Data group). Omitted when the workspace has none. */
+  recalculation?: HistoryRecalculationService;
+  radiiJustChanged?: boolean;
+  onRecalculationPublished?: () => void;
+  /** Opens the Places area (places, radii and the place editor). */
+  onOpenPlaces: () => void;
   onChangeMode: (mode: TransportationMode) => void;
   onExportBackup?: () => void;
   onChooseRestoreFile?: () => void;
@@ -33,13 +44,19 @@ export function formatBackupDate(createdAtMs: number): string {
   return new Date(createdAtMs).toLocaleString();
 }
 
+const mutedLine = { ...typography.caption, color: colors.textMuted } as const;
+
 export function SettingsScreen({
   mode,
   busy,
   error,
   notice = null,
   restorePreview = null,
-  onBack,
+  placeCount,
+  recalculation,
+  radiiJustChanged = false,
+  onRecalculationPublished,
+  onOpenPlaces,
   onChangeMode,
   onExportBackup,
   onChooseRestoreFile,
@@ -48,95 +65,83 @@ export function SettingsScreen({
 }: SettingsScreenProps) {
   const counts = restorePreview?.preview.counts;
   return (
-    <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <Pressable accessibilityRole="button" onPress={onBack}>
-          <Text style={styles.kicker}>← HOME</Text>
-        </Pressable>
-        <Text style={styles.title}>Settings</Text>
-        <Text style={styles.subtitle}>
-          Active transportation mode for START. Changing this does not add a chooser to the live run.
+    <Screen tabBarBelow contentStyle={{ gap: spacing.md }}>
+      <ScreenHeader title="Settings" kicker="Red Light RNG" />
+
+      <SectionHeader title={settingsGroupTitle('your-world')} />
+      <Card>
+        <Row
+          label="Places"
+          detail="Saved places, departure and arrival radii"
+          value={placeCount != null ? String(placeCount) : undefined}
+          trailing={<Text style={{ ...typography.heading, color: colors.textMuted }}>›</Text>}
+          disabled={busy}
+          onPress={onOpenPlaces}
+        />
+      </Card>
+      <Card>
+        <Text style={{ ...typography.bodyStrong, color: colors.text }}>Transportation mode</Text>
+        <Text style={{ ...mutedLine, marginBottom: spacing.sm }}>
+          Active mode for START. Changing this does not add a chooser to the live run.
         </Text>
-        <Text style={styles.sectionLabel}>TRANSPORTATION MODE</Text>
-        <View style={styles.modeRow}>
-          {TRANSPORTATION_MODES.map((item) => {
-            const selected = item.id === mode;
-            return (
-              <Pressable
-                key={item.id}
-                accessibilityRole="button"
-                disabled={busy}
-                onPress={() => onChangeMode(item.id)}
-                style={[styles.modeChip, selected ? styles.modeChipSelected : null]}
-              >
-                <Text style={styles.modeChipText}>
-                  {transportationModeIcon(item.id)} {transportationModeLabel(item.id)}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <ChipRow>
+          {TRANSPORTATION_MODES.map((item) => (
+            <Chip
+              key={item.id}
+              label={`${transportationModeIcon(item.id)} ${transportationModeLabel(item.id)}`}
+              selected={item.id === mode}
+              disabled={busy}
+              onPress={() => onChangeMode(item.id)}
+            />
+          ))}
+        </ChipRow>
+      </Card>
 
-        {onExportBackup && onChooseRestoreFile ? (
-          <>
-            <Text style={[styles.sectionLabel, { marginTop: 28 }]}>DATA</Text>
-            <Text style={styles.subtitle}>{BACKUP_PRIVACY_WARNING}</Text>
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy}
-              onPress={onExportBackup}
-              style={[styles.button, styles.secondaryButton, busy ? styles.disabledButton : null]}
-            >
-              <Text style={styles.buttonText}>Export backup</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy}
-              onPress={onChooseRestoreFile}
-              style={[styles.button, styles.secondaryButton, { marginTop: 12 }, busy ? styles.disabledButton : null]}
-            >
-              <Text style={styles.buttonText}>Restore backup</Text>
-            </Pressable>
-          </>
-        ) : null}
-
-        {restorePreview && counts ? (
-          <View style={[styles.card, { marginTop: 20 }]}>
-            <Text style={styles.sectionLabel}>BACKUP PREVIEW</Text>
-            <Text style={styles.subtitle}>{restorePreview.fileName}</Text>
-            <Text style={styles.mutedText}>Format version: {restorePreview.preview.formatVersion}</Text>
-            <Text style={styles.mutedText}>Created: {formatBackupDate(restorePreview.preview.createdAtMs)}</Text>
-            <Text style={styles.mutedText}>
-              From app {restorePreview.preview.appVersion} (database schema {restorePreview.preview.schemaVersion})
-            </Text>
-            <Text style={styles.mutedText}>Places: {counts.places}</Text>
-            <Text style={styles.mutedText}>Routes / path variants: {counts.routes}</Text>
-            <Text style={styles.mutedText}>Attempts: {counts.attempts}</Text>
-            <Text style={styles.mutedText}>Tracking sessions: {counts.tracking_sessions}</Text>
-            <Text style={styles.mutedText}>GPS samples: {counts.location_samples}</Text>
-            <Text style={styles.errorText}>{RESTORE_REPLACE_WARNING}</Text>
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy}
-              onPress={onConfirmRestore}
-              style={[styles.button, styles.dangerButton, busy ? styles.disabledButton : null]}
-            >
-              <Text style={styles.buttonText}>{RESTORE_CONFIRM_LABEL}</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              disabled={busy}
-              onPress={onCancelRestore}
-              style={[styles.button, styles.secondaryButton, { marginTop: 12 }]}
-            >
-              <Text style={styles.buttonText}>Cancel</Text>
-            </Pressable>
+      <SectionHeader title={settingsGroupTitle('data')} />
+      {recalculation ? (
+        <HistoryRecalculationPanel
+          service={recalculation}
+          radiiJustChanged={radiiJustChanged}
+          onPublished={onRecalculationPublished ?? (() => {})}
+        />
+      ) : null}
+      {onExportBackup && onChooseRestoreFile ? (
+        <Card>
+          <Text style={{ ...typography.bodyStrong, color: colors.text }}>Backup</Text>
+          <Text style={{ ...mutedLine, marginBottom: spacing.sm }}>{BACKUP_PRIVACY_WARNING}</Text>
+          <View style={{ gap: spacing.md }}>
+            <SecondaryButton label="Export backup" disabled={busy} onPress={onExportBackup} />
+            <SecondaryButton label="Restore backup" disabled={busy} onPress={onChooseRestoreFile} />
           </View>
-        ) : null}
+        </Card>
+      ) : null}
 
-        {notice ? <Text style={styles.mutedText}>{notice}</Text> : null}
-        {error ? <Text style={styles.errorText}>{error}</Text> : null}
-      </ScrollView>
-    </View>
+      {restorePreview && counts ? (
+        <Card variant="caution">
+          <SectionHeader title="Backup preview" />
+          <Text style={{ ...typography.body, color: colors.text }}>{restorePreview.fileName}</Text>
+          <Text style={mutedLine}>Format version: {restorePreview.preview.formatVersion}</Text>
+          <Text style={mutedLine}>Created: {formatBackupDate(restorePreview.preview.createdAtMs)}</Text>
+          <Text style={mutedLine}>
+            From app {restorePreview.preview.appVersion} (database schema {restorePreview.preview.schemaVersion})
+          </Text>
+          <Text style={mutedLine}>Places: {counts.places}</Text>
+          <Text style={mutedLine}>Routes / path variants: {counts.routes}</Text>
+          <Text style={mutedLine}>Attempts: {counts.attempts}</Text>
+          <Text style={mutedLine}>Tracking sessions: {counts.tracking_sessions}</Text>
+          <Text style={mutedLine}>GPS samples: {counts.location_samples}</Text>
+          <Text style={{ ...typography.bodyStrong, color: colors.danger, marginVertical: spacing.sm }}>
+            {RESTORE_REPLACE_WARNING}
+          </Text>
+          <View style={{ gap: spacing.md }}>
+            <DangerButton label={RESTORE_CONFIRM_LABEL} disabled={busy} onPress={() => onConfirmRestore?.()} />
+            <SecondaryButton label="Cancel" disabled={busy} onPress={() => onCancelRestore?.()} />
+          </View>
+        </Card>
+      ) : null}
+
+      {notice ? <Text style={mutedLine}>{notice}</Text> : null}
+      {error ? <Text style={{ ...typography.body, color: colors.danger }}>{error}</Text> : null}
+    </Screen>
   );
 }

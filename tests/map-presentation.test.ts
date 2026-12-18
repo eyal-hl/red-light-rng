@@ -45,7 +45,7 @@ describe('map presentation integrity', () => {
   it('RouteMap and FallbackRoutePreview share prepareMapPresentation', () => {
     const map = readFileSync('src/map/RouteMap.tsx', 'utf8');
     const fallback = readFileSync('src/map/FallbackRoutePreview.tsx', 'utf8');
-    const screen = readFileSync('src/ui/AttemptResultScreen.tsx', 'utf8');
+    const screen = readFileSync('src/ui/DiagnosticsScreen.tsx', 'utf8');
     assert.match(map, /prepareMapPresentation/);
     assert.match(map, /presentation\.debugMarkers/);
     assert.match(map, /toRecordedPathGeoJson\(recordedPath\)/);
