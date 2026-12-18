@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Standard (roughly 2x2) layout. Only RemoteViews-safe widgets are used. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/rlr_widget_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@drawable/rlr_widget_background"
+  android:orientation="vertical"
+  android:padding="12dp">
+
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:gravity="center_vertical"
+    android:orientation="vertical">
+
+    <TextView
+      android:id="@+id/rlr_widget_title"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:ellipsize="end"
+      android:maxLines="1"
+      android:text="@string/rlr_widget_label"
+      android:textColor="@color/rlr_widget_text"
+      android:textSize="15sp"
+      android:textStyle="bold" />
+
+    <TextView
+      android:id="@+id/rlr_widget_detail"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:ellipsize="end"
+      android:maxLines="2"
+      android:text="@string/rlr_widget_setup_detail"
+      android:textColor="@color/rlr_widget_text_muted"
+      android:textSize="12sp" />
+
+    <TextView
+      android:id="@+id/rlr_widget_caption"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:ellipsize="end"
+      android:maxLines="1"
+      android:textColor="@color/rlr_widget_text_muted"
+      android:textSize="11sp"
+      android:visibility="gone" />
+  </LinearLayout>
+
+  <TextView
+    android:id="@+id/rlr_widget_action"
+    android:layout_width="match_parent"
+    android:layout_height="48dp"
+    android:background="@drawable/rlr_widget_button_primary"
+    android:gravity="center"
+    android:maxLines="1"
+    android:text="@string/rlr_widget_open"
+    android:textColor="@color/rlr_widget_on_primary"
+    android:textSize="14sp"
+    android:textStyle="bold" />
+</LinearLayout>

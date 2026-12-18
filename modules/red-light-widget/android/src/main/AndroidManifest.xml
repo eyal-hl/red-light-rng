@@ -1,0 +1,32 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <!--
+      Home-screen widget provider. The launcher/system delivers APPWIDGET_UPDATE to this explicit
+      component directly, so it needs no export. No boot receiver and no permissions on purpose:
+      after a reboot the widget re-renders its persisted snapshot and shows it as unknown/stale.
+    -->
+    <receiver
+      android:name="expo.modules.redlightwidget.RedLightWidgetProvider"
+      android:exported="false"
+      android:label="@string/rlr_widget_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/rlr_widget_info" />
+    </receiver>
+
+    <!--
+      Internal, non-exported trampoline for widget taps. It records ONE consume-once request and then
+      brings the app to the foreground; the app revalidates canonical state before acting on it.
+    -->
+    <activity
+      android:name="expo.modules.redlightwidget.WidgetActionActivity"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:noHistory="true"
+      android:taskAffinity=""
+      android:theme="@android:style/Theme.NoDisplay" />
+  </application>
+</manifest>

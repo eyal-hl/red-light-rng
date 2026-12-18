@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- updatePeriodMillis=0: no periodic wake-ups. The app pushes updates when the ride status changes. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+  android:description="@string/rlr_widget_description"
+  android:initialLayout="@layout/rlr_widget"
+  android:minHeight="110dp"
+  android:minResizeHeight="40dp"
+  android:minResizeWidth="110dp"
+  android:minWidth="110dp"
+  android:resizeMode="horizontal|vertical"
+  android:targetCellHeight="2"
+  android:targetCellWidth="2"
+  android:updatePeriodMillis="0"
+  android:widgetCategory="home_screen" />
