@@ -44,6 +44,16 @@ export async function runGlobalStart(
 export type WidgetCommandOutcome = GlobalStartOutcome | { kind: 'navigate-only' };
 
 /**
+ * The only screen from which a widget START may arm a ride (#87). Cold start and resume both use
+ * this predicate. A START consumed while any other screen is open (place editor, settings, course
+ * editor, ...) is dropped rather than run: arming there could replace unsaved edits, and routing to
+ * home would discard them too. Nothing is armed silently; the user simply taps START again from home.
+ */
+export function isWidgetStartScreen(screenKind: string): boolean {
+  return screenKind === 'home';
+}
+
+/**
  * Executes a consumed widget command. `appIsIdle` is the app's own routing verdict after startup /
  * resume reconciliation: when the app already routed to an armed/active ride, a pending result or a
  * recording flow, a START tap is just navigation and starts nothing. View taps never start.

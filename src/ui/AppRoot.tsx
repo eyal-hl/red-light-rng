@@ -120,8 +120,8 @@ import { CheckpointsScreen } from './CheckpointsScreen';
 import { CheckpointStartPanel } from './CheckpointStartPanel';
 import type { PartialRunRow } from '../product/competitive-segments-view';
 import type { WidgetCommand } from '../domain/widget-state';
-import { executeWidgetCommand, runGlobalStart } from '../product/global-start';
-import { WidgetCommandInbox, type WidgetCommandSource } from '../product/widget-command-inbox';
+import { executeWidgetCommand, isWidgetStartScreen, runGlobalStart } from '../product/global-start';
+import type { WidgetCommandInbox } from '../product/widget-command-inbox';
 
 function beginPathAnalyticsSignal(
   current: AbortController | null,
@@ -153,7 +153,8 @@ type AppScreen =
 
 /** Android home-screen widget integration (#87); absent in tests and on platforms without it. */
 export type AppRootWidgetHost = {
-  commands: WidgetCommandSource;
+  /** Shared, process-wide consume-once inbox (stale-START rules live there). */
+  inbox: WidgetCommandInbox;
   /** Publishes the current canonical state to the widget unconditionally (startup / resume). */
   refresh: () => void;
 };
@@ -709,7 +710,7 @@ export function AppRoot({ workspace, backupService, widget }: AppRootProps) {
     return () => clearInterval(interval);
   }, [screen.kind, showAttemptResult, workspace]);
 
-  const widgetInbox = useMemo(() => (widget ? new WidgetCommandInbox(widget.commands) : null), [widget]);
+  const widgetInbox = widget?.inbox ?? null;
   const widgetBusyRef = useRef(false);
 
   /**
@@ -768,6 +769,9 @@ export function AppRoot({ workspace, backupService, widget }: AppRootProps) {
   useEffect(() => {
     const sub = AppState.addEventListener('change', (status) => {
       if (status !== 'active') {
+        // Leaving the foreground closes the widget START window: a START tapped while the app was
+        // already open and is still pending must not arm a ride after the user has moved on (#87).
+        widgetInbox?.markTransition();
         return;
       }
       void (async () => {
@@ -799,8 +803,10 @@ export function AppRoot({ workspace, backupService, widget }: AppRootProps) {
           return;
         }
         if (widgetCommand) {
-          // Nothing armed, finished or recording: the app is idle, so a widget START may arm.
-          await runWidgetCommand(widgetCommand, true);
+          // A START may arm only from the home surface (the same predicate as cold start). On any other
+          // screen (place editor, settings, course editor, ...) it is dropped: arming could replace
+          // unsaved edits, and it is never armed silently.
+          await runWidgetCommand(widgetCommand, isWidgetStartScreen(screenRef.current.kind));
         }
       })().catch((caught: unknown) => {
         setError(caught instanceof Error ? caught.message : 'Could not open this result.');

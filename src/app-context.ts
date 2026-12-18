@@ -15,6 +15,7 @@ import { HistoryRecalculationService } from './product/history-recalculation';
 import { RouteWorkspace } from './product/route-workspace';
 import { createWidgetStateReader } from './product/widget-state-reader';
 import { WidgetPublisher } from './product/widget-publisher';
+import { WidgetCommandInbox, lifecycleReasonClosesStartWindow } from './product/widget-command-inbox';
 import { widgetNativeCommands, widgetNativeSink } from './product/widget-native-bridge';
 import { createExpoLocationPlatform } from './tracking/expo-location-platform';
 import { SharedLocationTracker } from './tracking/shared-location-tracker';
@@ -77,9 +78,17 @@ export const widgetPublisher = new WidgetPublisher({
     resolveStartCheckpointName: (attempt) => competitiveSegments.resolveStartCheckpointName(attempt),
   }),
 });
-attemptRuntime.setLifecycleObserver(() => widgetPublisher.publish());
+// One shared inbox for the whole process: a START consumed on cold start, resume or in a headless
+// path must see the same "last start window closed" point (#87 stale-START rule).
+export const widgetCommandInbox = new WidgetCommandInbox(widgetNativeCommands);
+attemptRuntime.setLifecycleObserver((reason) => {
+  if (lifecycleReasonClosesStartWindow(reason)) {
+    widgetCommandInbox.markTransition();
+  }
+  return widgetPublisher.publish();
+});
 export const widgetHost = {
-  commands: widgetNativeCommands,
+  inbox: widgetCommandInbox,
   /** App startup/resume: publish unconditionally so the widget's freshness timestamp is current. */
   refresh: () => {
     void widgetPublisher.publish({ force: true });

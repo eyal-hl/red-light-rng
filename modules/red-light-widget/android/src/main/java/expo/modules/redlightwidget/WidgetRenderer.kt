@@ -112,7 +112,7 @@ internal object WidgetRenderer {
       val bootNow = WidgetStore.currentBootCount(context)
 
       val rebooted = claimsTracking && stored.bootCount >= 0 && bootNow >= 0 && stored.bootCount != bootNow
-      val expired = validUntil != null && now > validUntil
+      val expired = validUntil != null && now >= validUntil
       val clockWentBack = claimsTracking && publishedAt - now > CLOCK_SKEW_MS
       if (rebooted || expired || clockWentBack) {
         return unknownModel(context)

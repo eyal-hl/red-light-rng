@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import type { WidgetSnapshot } from '../src/domain/widget-state';
-import { executeWidgetCommand, runGlobalStart } from '../src/product/global-start';
-import { WidgetCommandInbox } from '../src/product/widget-command-inbox';
+import { executeWidgetCommand, isWidgetStartScreen, runGlobalStart } from '../src/product/global-start';
+import { WidgetCommandInbox, lifecycleReasonClosesStartWindow } from '../src/product/widget-command-inbox';
 import { WidgetPublisher } from '../src/product/widget-publisher';
 import { createWidgetStateReader } from '../src/product/widget-state-reader';
 import { completeJourneySamples, departureOnlySamples } from './helpers/places';
@@ -163,17 +163,20 @@ describe('single-session START (concurrency)', () => {
   });
 
   it('a failed start does not wedge the serialized queue', async () => {
-    const { workspace, platform } = await setup();
+    const { workspace, platform, attempts } = await setup();
     platform.servicesEnabled = false;
-    const [failed, ok] = await Promise.allSettled([
+    await assert.rejects(runGlobalStart(workspace, 'widget'), /Location services are turned off/);
+    assert.equal(await workspace.getOpenAttempt(), null);
+    assert.equal((await attempts.listAttempts({ kind: 'all' })).length, 0);
+
+    platform.servicesEnabled = true;
+    const [first, second] = await Promise.all([
       runGlobalStart(workspace, 'widget'),
-      (async () => {
-        platform.servicesEnabled = true;
-        return runGlobalStart(workspace, 'widget');
-      })(),
+      runGlobalStart(workspace, 'widget'),
     ]);
-    assert.ok(failed.status === 'rejected' || failed.status === 'fulfilled');
-    assert.equal(ok.status, 'fulfilled');
+    // Exactly one ride is armed by the recovered queue; the other tap opens that same ride.
+    assert.deepEqual([first.kind, second.kind].sort(), ['armed', 'existing']);
+    assert.equal((await attempts.listAttempts({ kind: 'all' })).length, 1);
   });
 });
 
@@ -354,3 +357,118 @@ describe('widget command inbox', () => {
     assert.equal(await failing.take(), null);
   });
 });
+
+const flushMicrotasks = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+describe('stale widget START (#87 race rule)', () => {
+  const T0 = 1_700_000_000_000;
+  const startPayload = (id: string, issuedAtMs: number) => JSON.stringify({ id, action: 'start', issuedAtMs });
+
+  it('a START written before a cancel is rejected on a later resume, and a fresh START after idle still works', async () => {
+    const { workspace, attemptRuntime, attempts, now } = await setup();
+    const queue: string[] = [];
+    const inbox = new WidgetCommandInbox({ takePendingCommand: async () => queue.shift() ?? null }, () => now.value);
+    // Same reason filter the app uses for the process-wide lifecycle observer.
+    attemptRuntime.setLifecycleObserver((reason) => {
+      if (lifecycleReasonClosesStartWindow(reason)) {
+        inbox.markTransition();
+      }
+    });
+
+    // The second tap of a double tap is written while the app is already foreground and stays pending.
+    now.value = T0;
+    queue.push(startPayload('leftover', T0));
+    // The first tap is consumed and arms a ride.
+    now.value = T0 + 100;
+    const armed = await runGlobalStart(workspace, 'widget');
+    assert.equal(armed.kind, 'armed');
+    await flushMicrotasks();
+    // The user cancels, still well inside the 2 minute TTL of the leftover tap.
+    now.value = T0 + 500;
+    await attemptRuntime.cancel();
+    await flushMicrotasks();
+
+    // Later resume: the leftover START must not arm a new ride.
+    now.value = T0 + 60_000;
+    assert.equal(await inbox.take(), null);
+    assert.equal(await workspace.getOpenAttempt(), null);
+
+    // A fresh START issued after the idle state is accepted and arms exactly one new attempt.
+    now.value = T0 + 61_000;
+    queue.push(startPayload('fresh', now.value));
+    const fresh = await inbox.take();
+    assert.equal(fresh?.id, 'fresh');
+    const outcome = fresh ? await executeWidgetCommand(fresh, workspace, true) : null;
+    assert.equal(outcome?.kind, 'armed');
+    assert.equal((await attempts.listAttempts({ kind: 'all' })).length, 2);
+  });
+
+  it('a START left pending while the app stayed foreground is discarded once the app is backgrounded', async () => {
+    const queue: string[] = [];
+    let clock = 1_000;
+    const inbox = new WidgetCommandInbox({ takePendingCommand: async () => queue.shift() ?? null }, () => clock);
+    queue.push(startPayload('foreground-tap', 1_000));
+    clock = 1_200;
+    inbox.markTransition(); // AppState left 'active'
+    clock = 1_500;
+    assert.equal(await inbox.take(), null);
+
+    // A START issued while the app is in the background (after that point) is still accepted.
+    clock = 2_000;
+    queue.push(startPayload('background-tap', 1_300));
+    assert.equal((await inbox.take())?.id, 'background-tap');
+  });
+
+  it('view taps are never rejected by the START window', async () => {
+    const queue: string[] = [JSON.stringify({ id: 'v', action: 'view', issuedAtMs: T0 })];
+    const inbox = new WidgetCommandInbox({ takePendingCommand: async () => queue.shift() ?? null }, () => T0 + 1);
+    inbox.markTransition(T0 + 10);
+    assert.equal((await inbox.take())?.action, 'view');
+  });
+
+  it('only attempt-open/close reasons close the window; startup reconciliation does not', () => {
+    for (const reason of ['armed', 'finished', 'cancelled', 'ended', 'abandoned', 'acknowledged']) {
+      assert.equal(lifecycleReasonClosesStartWindow(reason), true, reason);
+    }
+    for (const reason of ['reconciled', 'updated', 'recording', 'mode-changed', 'place-saved']) {
+      assert.equal(lifecycleReasonClosesStartWindow(reason), false, reason);
+    }
+  });
+});
+
+describe('widget START surface (#87 resume predicate)', () => {
+  it('only the home surface may arm from a widget START', () => {
+    assert.equal(isWidgetStartScreen('home'), true);
+    for (const kind of ['place-editor', 'settings', 'course-editor', 'journey', 'attempt-detail', 'recording', 'review', 'loading']) {
+      assert.equal(isWidgetStartScreen(kind), false, kind);
+    }
+  });
+});
+
+describe('widget republish on place edits (#87 origin name)', () => {
+  it('renaming the origin place of an open ride republishes the widget detail without a manual publish', async () => {
+    const { workspace, sessions, attemptRuntime, published, home, work } = await setup();
+    const armed = await workspace.startAttempt();
+    assert.equal(armed.ok, true);
+    if (!armed.ok) {
+      return;
+    }
+    await sessions.appendSamples(
+      completeJourneySamples({ origin: home, destination: work, sessionId: armed.attempt.sessionId }).slice(0, 25),
+    );
+    await attemptRuntime.processActive();
+    await flushMicrotasks();
+    await flushMicrotasks();
+    assert.equal(published[published.length - 1]?.detail, 'Scooter · Home → ?');
+
+    const before = published.length;
+    const renamed = await workspace.savePlace({ ...home, name: 'Casa' });
+    assert.equal(renamed.ok, true);
+    // Deliberately no settle(): only the save's own lifecycle notification may republish here.
+    await flushMicrotasks();
+    await flushMicrotasks();
+    assert.ok(published.length > before, 'rename did not republish the widget');
+    assert.equal(published[published.length - 1]?.detail, 'Scooter · Casa → ?');
+  });
+});
+

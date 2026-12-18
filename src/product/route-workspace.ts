@@ -620,6 +620,9 @@ export class RouteWorkspace {
       status: place.status,
     });
     await this.places.savePlace(next);
+    // The widget shows the open attempt's origin NAME, so a rename must republish it (the publisher
+    // dedupes unchanged content, so this costs nothing when nothing visible changed).
+    this.attempts.notifyLifecycleChanged('place-saved');
     return { ok: true, place: next };
   }
 
@@ -663,6 +666,7 @@ export class RouteWorkspace {
       }
     }
     await this.places.deletePlace(placeId);
+    this.attempts.notifyLifecycleChanged('place-deleted');
     return { ok: true, action: 'deleted', deletedAttemptCount: referencing.length };
   }
 

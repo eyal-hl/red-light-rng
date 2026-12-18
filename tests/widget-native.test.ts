@@ -194,19 +194,36 @@ describe('Android widget provider info and layouts', () => {
 describe('Android widget native code safety', () => {
   it('only builds explicit, immutable PendingIntents', () => {
     const renderer = kotlin('WidgetRenderer.kt');
-    const pending = [...renderer.matchAll(/PendingIntent\.(get\w+)\(/g)].map((match) => match[1]);
-    assert.deepEqual(pending, ['getActivity']);
+    const pending = [...allKotlin.matchAll(/PendingIntent\.(get\w+)\(/g)].map((match) => match[1]);
+    assert.deepEqual([...pending].sort(), ['getActivity', 'getBroadcast']);
     assert.match(renderer, /PendingIntent\.FLAG_IMMUTABLE/);
+    assert.match(kotlin('WidgetExpiry.kt'), /PendingIntent\.FLAG_IMMUTABLE/);
     assert.doesNotMatch(allKotlin, /FLAG_MUTABLE/);
     assert.match(renderer, /Intent\(context, WidgetActionActivity::class\.java\)/);
+    assert.match(kotlin('WidgetExpiry.kt'), /Intent\(context, RedLightWidgetProvider::class\.java\)/);
     assert.doesNotMatch(allKotlin, /Intent\(Intent\.ACTION|Intent\("/, 'no implicit intents');
   });
 
-  it('adds no wake-ups, timers, boot hooks, location access or network use', () => {
+  it('adds no wake-ups, timers, boot hooks, location access or network use beyond the one expiry alarm', () => {
     assert.doesNotMatch(
       allKotlin,
-      /AlarmManager|JobScheduler|WorkManager|Handler\(|Timer\b|Chronometer|BOOT_COMPLETED|LocationManager|FusedLocation|HttpURLConnection|OkHttp|startForegroundService|startService|sendBroadcast/,
+      /JobScheduler|WorkManager|Handler\(|Timer\b|Chronometer|BOOT_COMPLETED|LocationManager|FusedLocation|HttpURLConnection|OkHttp|startForegroundService|startService|sendBroadcast|WakeLock/,
     );
+  });
+
+  it('schedules at most one non-wakeup, inexact, one-shot alarm (no exact, repeating or wakeup variants)', () => {
+    const expiry = kotlin('WidgetExpiry.kt');
+    const alarmCalls = [...allKotlin.matchAll(/\.(set\w*|setRepeating|setExact\w*|setInexactRepeating|setWindow)\(\s*AlarmManager\.(\w+)/g)];
+    assert.deepEqual(
+      alarmCalls.map((match) => [match[1], match[2]]),
+      [['set', 'RTC']],
+    );
+    assert.doesNotMatch(allKotlin, /RTC_WAKEUP|ELAPSED_REALTIME_WAKEUP|ELAPSED_REALTIME\b|setAlarmClock|setAndAllowWhileIdle|setExact|setRepeating|setInexactRepeating|SCHEDULE_EXACT_ALARM|USE_EXACT_ALARM/);
+    assert.match(expiry, /alarms\.cancel\(pending\)/, 'every write replaces (cancels) the previous alarm');
+    assert.match(expiry, /if \(validUntilMs != null\)/, 'an unbounded snapshot leaves no alarm behind');
+    assert.match(allKotlin, /ACTION_EXPIRE/);
+    assert.match(kotlin('RedLightWidgetProvider.kt'), /WidgetExpiry\.ACTION_EXPIRE[\s\S]*WidgetRenderer\.updateAll/);
+    assert.match(kotlin('RedLightWidgetModule.kt'), /WidgetExpiry\.reschedule\(context, WidgetExpiry\.validUntilOf\(snapshotJson\)\)/);
   });
 
   it('the trampoline only records a request and opens the app launcher entry, never starting tracking', () => {
@@ -228,6 +245,7 @@ describe('Android widget native code safety', () => {
     assert.match(renderer, /BOOT_COUNT|currentBootCount/);
     assert.match(renderer, /rebooted/);
     assert.match(renderer, /validUntilMs/);
+    assert.match(renderer, /now >= validUntil/);
     assert.match(renderer, /unknownModel/);
   });
 });
